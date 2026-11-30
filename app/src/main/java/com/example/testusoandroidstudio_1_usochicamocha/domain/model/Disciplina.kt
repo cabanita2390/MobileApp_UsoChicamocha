@@ -22,7 +22,9 @@ data class Disciplina(
     val conjuntos: String,
     val usaElementos: Boolean,
     val usaEquipos: Boolean,
-    val usaControles: Boolean
+    val usaControles: Boolean,
+    /** La visita tiene el paso «Repuestos» (y las horas de los equipos con horómetro). */
+    val usaRepuestos: Boolean = false
 ) {
     val usaConjuntos: Boolean get() = conjuntos == CONJUNTOS_OPCIONAL || conjuntos == CONJUNTOS_OBLIGATORIO
 
@@ -44,6 +46,12 @@ fun List<Disciplina>.capturaMovil(codigo: String?): Boolean = de(codigo)?.captur
 
 /** Su formulario tiene el paso «¿Qué se intervino?». */
 fun List<Disciplina>.usaIntervenido(codigo: String?): Boolean = de(codigo)?.usaIntervenido == true
+
+/** Su formulario tiene el paso «Repuestos». */
+fun List<Disciplina>.usaRepuestos(codigo: String?): Boolean = de(codigo)?.usaRepuestos == true
+
+/** Lo que se marca va a un equipo de la estación (Motor 3), no solo al conjunto. */
+fun List<Disciplina>.usaEquipos(codigo: String?): Boolean = de(codigo)?.usaEquipos == true
 
 /** Las que se registran desde el móvil, en el orden del backend. */
 fun List<Disciplina>.conCaptura(): List<Disciplina> = filter { it.capturaMovil }.sortedBy { it.orden }

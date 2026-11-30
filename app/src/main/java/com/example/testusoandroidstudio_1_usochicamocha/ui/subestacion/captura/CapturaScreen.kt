@@ -246,8 +246,17 @@ fun CapturaScreen(
                     val label = when {
                         uiState.pasoActual == PASO_INTERVENIDO -> when {
                             uiState.conjuntoObligatorio && !uiState.hayConjunto -> "Marca al menos un conjunto"
+                            uiState.conjuntosSinElegir.isNotEmpty() ->
+                                "Elige cuál ${nombreDeLosEquipos(uiState.equiposDe(uiState.conjuntosSinElegir.first().id))}"
                             uiState.totalIntervenido == 0 -> "Continuar sin marcar"
                             else -> "Continuar · ${uiState.totalIntervenido} ${if (uiState.totalIntervenido == 1) "marcado" else "marcados"}"
+                        }
+                        uiState.pasoActual == PASO_REPUESTOS -> when {
+                            uiState.cambioRepuestos == null -> "Responde Sí o No"
+                            uiState.cambioRepuestos == true && uiState.repuestoOtroSinTexto -> "Escribe qué repuesto pusiste"
+                            uiState.cambioRepuestos == true && uiState.repuestosAEnviar.isEmpty() -> "Toca la parte del repuesto"
+                            uiState.horasPorConfirmar.isNotEmpty() -> "Revisa las horas"
+                            else -> "Continuar"
                         }
                         uiState.currentStep < uiState.nSteps -> "Continuar"
                         !puedeAvanzar && uiState.esEdicion -> "Falta el motivo de la edición"
@@ -315,6 +324,7 @@ fun CapturaScreen(
                 PASO_CONTEXTO -> PasoContexto(uiState, viewModel)
                 PASO_ACTIVIDAD -> PasoActividad(uiState, viewModel)
                 PASO_INTERVENIDO -> PasoIntervenido(uiState, viewModel)
+                PASO_REPUESTOS -> PasoRepuestos(uiState, viewModel)
                 PASO_RESULTADO -> PasoResultado(uiState, viewModel)
                 else -> PasoEvidencia(
                     uiState = uiState,
@@ -1209,6 +1219,10 @@ private fun PasoEvidencia(
                     add("Mantenimiento" to (L_MANT[uiState.tipoMantenimiento] ?: uiState.tipoMantenimiento))
                     add("Actividad" to (uiState.actividadNombre ?: uiState.descripcionLibre.ifBlank { "—" }))
                     if (uiState.conIntervenido) add("Qué se intervino" to resumenIntervenido(uiState))
+                    if (uiState.conRepuestos) {
+                        add("Repuestos" to resumenRepuestos(uiState))
+                        resumenHoras(uiState)?.let { add("Horas" to it) }
+                    }
                     add("Resultado" to (L_RES[uiState.resultado] ?: uiState.resultado))
                     add("Observaciones" to uiState.observaciones.ifBlank { "Sin observaciones" })
                     if (!uiState.esEdicion) add("Fotografías" to "${uiState.fotos.size} adjunta(s)")

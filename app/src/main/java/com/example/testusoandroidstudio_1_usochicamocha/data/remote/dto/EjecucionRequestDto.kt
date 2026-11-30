@@ -28,14 +28,36 @@ data class EjecucionRequestDto(
     /** Elementos marcados, cada uno con su conjunto (backend V54). */
     @SerializedName("elementosMarcados") val elementosMarcados: List<ElementoMarcadoDto>? = null,
     /** "Otro" en los elementos de un conjunto. */
-    @SerializedName("elementosOtros") val elementosOtros: List<ElementoOtroDto>? = null
+    @SerializedName("elementosOtros") val elementosOtros: List<ElementoOtroDto>? = null,
+    /** Hoja de vida (backend V55): repuestos cambiados y horas leídas; null = ninguno. */
+    @SerializedName("repuestos") val repuestos: List<RepuestoVisitaDto>? = null,
+    @SerializedName("lecturasHoras") val lecturasHoras: List<LecturaHorasDto>? = null
 )
 
 /** Espejo de ElementoMarcadoRequest del backend. */
 data class ElementoMarcadoDto(
     @SerializedName("conjuntoId") val conjuntoId: Long,
     @SerializedName("elementoId") val elementoId: Long,
-    @SerializedName("detalle") val detalle: String? = null
+    @SerializedName("detalle") val detalle: String? = null,
+    /** Equipo donde se trabajó (Motor 3); null = el servidor lo resuelve o queda en el conjunto. */
+    @SerializedName("equipoId") val equipoId: Long? = null
+)
+
+/** Espejo de RepuestoVisitaRequest: va repuestoId, elementoCompleto o repuestoOtro. */
+data class RepuestoVisitaDto(
+    @SerializedName("equipoId") val equipoId: Long? = null,
+    @SerializedName("conjuntoId") val conjuntoId: Long,
+    @SerializedName("elementoId") val elementoId: Long,
+    @SerializedName("repuestoId") val repuestoId: Long? = null,
+    @SerializedName("elementoCompleto") val elementoCompleto: Boolean? = null,
+    @SerializedName("repuestoOtro") val repuestoOtro: String? = null,
+    @SerializedName("cantidad") val cantidad: java.math.BigDecimal
+)
+
+/** Espejo de LecturaHorasRequest. */
+data class LecturaHorasDto(
+    @SerializedName("equipoId") val equipoId: Long,
+    @SerializedName("horas") val horas: Int
 )
 
 /** Espejo de ElementoOtroRequest del backend. */
@@ -45,7 +67,20 @@ data class ElementoOtroDto(
 )
 
 fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcado.toDto() =
-    ElementoMarcadoDto(conjuntoId = conjuntoId, elementoId = elementoId, detalle = detalle)
+    ElementoMarcadoDto(conjuntoId = conjuntoId, elementoId = elementoId, detalle = detalle, equipoId = equipoId)
 
 fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoOtro.toDto() =
     ElementoOtroDto(conjuntoId = conjuntoId, texto = texto)
+
+fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCambiado.toDto() = RepuestoVisitaDto(
+    equipoId = equipoId,
+    conjuntoId = conjuntoId,
+    elementoId = elementoId,
+    repuestoId = repuestoId,
+    elementoCompleto = elementoCompleto.takeIf { it },
+    repuestoOtro = repuestoOtro?.trim()?.takeIf { it.isNotEmpty() },
+    cantidad = java.math.BigDecimal(cantidad.coerceAtLeast(1))
+)
+
+fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaHoras.toDto() =
+    LecturaHorasDto(equipoId = equipoId, horas = horas)

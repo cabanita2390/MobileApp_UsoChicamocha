@@ -167,6 +167,10 @@ interface ApiService {
     @GET("v1/substation/conjuntos")
     suspend fun getConjuntosSubestacion(): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.ItemCatalogoDto>>
 
+    /** Equipos activos de una disciplina (Motor 3…), con su última lectura de horas (backend V55). */
+    @GET("v1/substation/equipos")
+    suspend fun getEquiposSubestacion(@Query("disciplina") disciplina: String): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.EquipoDto>>
+
     /** Elementos activos de «¿Qué se intervino?» (Eléctrico), de todas las disciplinas. */
     @GET("v1/substation/elementos")
     suspend fun getElementosSubestacion(): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.ItemCatalogoDto>>

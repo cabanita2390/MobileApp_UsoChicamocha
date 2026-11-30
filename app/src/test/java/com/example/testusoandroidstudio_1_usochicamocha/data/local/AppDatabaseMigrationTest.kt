@@ -14,6 +14,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import kotlinx.coroutines.flow.first
+import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.toDomain
 
 /**
  * Migraciones contra los esquemas exportados en app/schemas. La base vieja se arma con el
@@ -28,7 +30,7 @@ class AppDatabaseMigrationTest {
     private val nombreDb = "migracion_test.db"
 
     private companion object {
-        const val VERSION_ACTUAL = 58
+        const val VERSION_ACTUAL = 59
     }
 
     @Before
@@ -43,7 +45,7 @@ class AppDatabaseMigrationTest {
      */
     private fun migracionesDesde(version: Int) = listOf(
         AppDatabase.MIGRATION_53_54, AppDatabase.MIGRATION_54_55, AppDatabase.MIGRATION_55_56,
-        AppDatabase.MIGRATION_56_57, AppDatabase.MIGRATION_57_58
+        AppDatabase.MIGRATION_56_57, AppDatabase.MIGRATION_57_58, AppDatabase.MIGRATION_58_59
     ).filter { it.startVersion >= version }.toTypedArray()
 
     private fun crearBaseEnVersion(version: Int): SQLiteDatabase {
@@ -226,6 +228,62 @@ class AppDatabaseMigrationTest {
                 val filas = buildList { while (c.moveToNext()) add("${c.getString(0)}:${c.getString(1)}") }
                 assertEquals(listOf("CIVIL:Civil del backend", "ELECTRICO:Eléctrico", "ELECTROMECANICO:Electromecánico"), filas)
             }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_58_a_59_conserva_lo_pendiente_sin_repuestos_y_crea_el_cache_de_equipos() {
+        crearBaseEnVersion(58).apply {
+            execSQL(
+                "INSERT INTO pending_mant_ejecucion (uuidCliente, fecha, mesEjecucion, semanaEjecucion, estacionId, estacionNombre, " +
+                    "tipoMantenimiento, tipoActividad, esProgramada, resultado, observaciones, isSynced, isSyncing, syncFallido, " +
+                    "disciplina, conjuntoIds, elementoIds, elementosMarcadosJson, elementosOtrosJson) VALUES " +
+                    "('u-1', '2026-11-20', 11, 3, 5, 'Ayalas', 'PREVENTIVO', 'INSPECCION', 0, 'CONFORME', 'Bien', 0, 0, 0, " +
+                    "'ELECTRICO', '8', '', '[{\"conjuntoId\":8,\"elementoId\":31}]', '')"
+            )
+            execSQL("INSERT INTO mant_conjunto_elemento_cache (conjuntoId, elementoId, nombre, pideDetalle, orden) VALUES (8, 31, 'Borneras de potencia', 0, 0)")
+            execSQL("INSERT INTO mant_intervenido_cache (tipo, id, nombre, disciplina, icono) VALUES ('CONJUNTO', 8, 'Motores', 'ELECTRICO', 'MOTOR')")
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(58))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase
+            assertEquals(VERSION_ACTUAL, sqlite.version)
+            sqlite.query("SELECT uuidCliente, elementosMarcadosJson, repuestosJson, lecturasHorasJson FROM pending_mant_ejecucion").use { c ->
+                c.moveToFirst()
+                assertEquals("u-1", c.getString(0))
+                assertEquals("[{\"conjuntoId\":8,\"elementoId\":31}]", c.getString(1))
+                assertEquals("", c.getString(2))
+                assertEquals("", c.getString(3))
+            }
+            sqlite.query("SELECT repuestosJson FROM mant_conjunto_elemento_cache").use { c ->
+                c.moveToFirst()
+                assertEquals("", c.getString(0))
+            }
+            sqlite.query("SELECT variosEquipos, llevaHoras FROM mant_intervenido_cache").use { c ->
+                c.moveToFirst()
+                assertEquals(0, c.getInt(0))
+                assertEquals(0, c.getInt(1))
+            }
+            sqlite.query("SELECT usaRepuestos FROM mant_disciplina_cache WHERE codigo = 'ELECTRICO'").use { c ->
+                c.moveToFirst()
+                assertEquals(0, c.getInt(0))
+            }
+            sqlite.query("SELECT COUNT(*) FROM mant_equipo_cache").use { c ->
+                c.moveToFirst()
+                assertEquals(0, c.getInt(0))
+            }
+            // Lo que estaba en cola se lee igual: sin repuestos ni horas y con su elemento sin equipo.
+            val pendiente = kotlinx.coroutines.runBlocking { db.ejecucionDao().getPendingFlow().first() }.single().toDomain()
+            assertEquals(emptyList<Any>(), pendiente.repuestos)
+            assertEquals(emptyList<Any>(), pendiente.lecturasHoras)
+            assertEquals(null, pendiente.elementosMarcados.single().equipoId)
         } finally {
             db.close()
         }

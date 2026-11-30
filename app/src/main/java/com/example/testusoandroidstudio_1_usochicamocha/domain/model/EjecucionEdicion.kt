@@ -20,5 +20,8 @@ data class EjecucionEdicion(
     val elementoOtro: String? = null,
     /** Elementos marcados con su conjunto. null = no se envía (Civil). */
     val elementosMarcados: List<ElementoMarcado>? = null,
-    val elementosOtros: List<ElementoOtro>? = null
+    val elementosOtros: List<ElementoOtro>? = null,
+    /** Hoja de vida. null = no se envían y el servidor los deja igual; lista vacía = se quitan. */
+    val repuestos: List<RepuestoCambiado>? = null,
+    val lecturasHoras: List<LecturaHoras>? = null
 )

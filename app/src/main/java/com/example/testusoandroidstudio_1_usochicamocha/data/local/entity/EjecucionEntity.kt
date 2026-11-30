@@ -6,6 +6,8 @@ import androidx.room.PrimaryKey
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.Ejecucion
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcado
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoOtro
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaHoras
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCambiado
 
 @Entity(tableName = "pending_mant_ejecucion")
 data class EjecucionEntity(
@@ -44,7 +46,11 @@ data class EjecucionEntity(
     /** Elementos marcados con su conjunto, en JSON ("" = ninguno o registro anterior a Room 58). */
     @ColumnInfo(defaultValue = "") val elementosMarcadosJson: String = "",
     /** "Otro" por conjunto, en JSON ("" = ninguno). */
-    @ColumnInfo(defaultValue = "") val elementosOtrosJson: String = ""
+    @ColumnInfo(defaultValue = "") val elementosOtrosJson: String = "",
+    /** Repuestos cambiados, en JSON ("" = ninguno o registro anterior a Room 59). */
+    @ColumnInfo(defaultValue = "") val repuestosJson: String = "",
+    /** Horas leídas por equipo, en JSON ("" = ninguna). */
+    @ColumnInfo(defaultValue = "") val lecturasHorasJson: String = ""
 )
 
 private val gsonMarcas = com.google.gson.Gson()
@@ -60,6 +66,26 @@ internal fun marcasDeJson(json: String): List<ElementoMarcado> =
 internal fun otrosDeJson(json: String): List<ElementoOtro> =
     if (json.isBlank()) emptyList()
     else runCatching { gsonMarcas.fromJson(json, Array<ElementoOtro>::class.java).toList() }.getOrDefault(emptyList())
+
+fun repuestosAJson(repuestos: List<RepuestoCambiado>): String = if (repuestos.isEmpty()) "" else gsonMarcas.toJson(repuestos)
+
+fun lecturasAJson(lecturas: List<LecturaHoras>): String = if (lecturas.isEmpty()) "" else gsonMarcas.toJson(lecturas)
+
+// Gson deja en null lo que falta en el JSON (no usa los valores por defecto): se completan aquí.
+internal fun repuestosDeJson(json: String): List<RepuestoCambiado> =
+    if (json.isBlank()) emptyList()
+    else runCatching {
+        gsonMarcas.fromJson(json, Array<RepuestoCambiado>::class.java).toList().map { r ->
+            r.copy(
+                nombre = (r.nombre as String?) ?: "",
+                unidad = (r.unidad as String?) ?: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo.UNIDAD_POR_DEFECTO
+            )
+        }
+    }.getOrDefault(emptyList())
+
+internal fun lecturasDeJson(json: String): List<LecturaHoras> =
+    if (json.isBlank()) emptyList()
+    else runCatching { gsonMarcas.fromJson(json, Array<LecturaHoras>::class.java).toList() }.getOrDefault(emptyList())
 
 /** "3,7,12" → [3, 7, 12]; "" → []. */
 internal fun idsDeCsv(csv: String): List<Long> = csv.split(',').mapNotNull { it.trim().toLongOrNull() }
@@ -94,6 +120,8 @@ fun EjecucionEntity.toDomain(): Ejecucion {
         conjuntoOtro = conjuntoOtro,
         elementoOtro = elementoOtro,
         elementosMarcados = marcasDeJson(elementosMarcadosJson),
-        elementosOtros = otrosDeJson(elementosOtrosJson)
+        elementosOtros = otrosDeJson(elementosOtrosJson),
+        repuestos = repuestosDeJson(repuestosJson),
+        lecturasHoras = lecturasDeJson(lecturasHorasJson)
     )
 }

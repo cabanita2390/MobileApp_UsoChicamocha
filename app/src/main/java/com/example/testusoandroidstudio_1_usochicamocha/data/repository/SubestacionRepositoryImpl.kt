@@ -41,6 +41,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,7 +66,8 @@ class SubestacionRepositoryImpl @Inject constructor(
     private val dataStore: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
     private val itemIntervenidoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ItemIntervenidoCacheDao,
     private val disciplinaCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.DisciplinaCacheDao,
-    private val conjuntoElementoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ConjuntoElementoCacheDao
+    private val conjuntoElementoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ConjuntoElementoCacheDao,
+    private val equipoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.EquipoCacheDao
 ) : SubestacionRepository {
 
     init {
@@ -180,7 +182,9 @@ class SubestacionRepositoryImpl @Inject constructor(
                 conjuntoOtro = ejecucion.conjuntoOtro,
                 elementoOtro = ejecucion.elementoOtro,
                 elementosMarcados = ejecucion.elementosMarcados.map { it.toDto() }.takeIf { it.isNotEmpty() },
-                elementosOtros = ejecucion.elementosOtros.map { it.toDto() }.takeIf { it.isNotEmpty() }
+                elementosOtros = ejecucion.elementosOtros.map { it.toDto() }.takeIf { it.isNotEmpty() },
+                repuestos = ejecucion.repuestos.map { it.toDto() }.takeIf { it.isNotEmpty() },
+                lecturasHoras = ejecucion.lecturasHoras.map { it.toDto() }.takeIf { it.isNotEmpty() }
             )
             val response = apiService.registrarEjecucionSubestacion(request)
 
@@ -286,10 +290,43 @@ class SubestacionRepositoryImpl @Inject constructor(
                 val base = item.toDomain()
                 if (base.tipo != com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido.CONJUNTO) base
                 else base.copy(elementos = porConjunto[item.id].orEmpty().sortedBy { it.orden }.map {
-                    com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto(it.elementoId, it.nombre, it.pideDetalle)
+                    com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto(
+                        it.elementoId, it.nombre, it.pideDetalle,
+                        com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.repuestosDeCache(it.repuestosJson)
+                    )
                 })
             }
         }
+
+    /** Equipos de cada estación guardados en el teléfono (para «¿Cuál motor?» sin señal). */
+    override fun getEquiposCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo>> =
+        equipoCacheDao.getAllFlow().map { filas -> filas.map { it.toDomain() } }
+
+    /**
+     * Equipos de las disciplinas que los usan y se registran desde el móvil. No es crítico: si falla
+     * (sin red, backend anterior a V55) se conserva lo último guardado. Si alguna disciplina falla no se
+     * reemplaza nada, para no borrar los equipos de las otras.
+     */
+    private suspend fun sincronizarEquipos() {
+        try {
+            val disciplinas = disciplinaCacheDao.getAllFlow().first().filter { it.usaEquipos && it.capturaMovil }
+            val todos = mutableMapOf<Long, com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity>()
+            for (d in disciplinas) {
+                val r = apiService.getEquiposSubestacion(d.codigo)
+                val body = r.body()
+                if (!r.isSuccessful || body == null) {
+                    Log.w(TAG, "Equipos de ${d.codigo} no disponibles: ${r.code()}")
+                    return
+                }
+                // Un equipo compartido (motor en Eléctrico y Electromecánico) llega en las dos: va una vez.
+                body.filter { it.activo != false }.forEach { todos[it.id] = it.toEntity() }
+            }
+            equipoCacheDao.reemplazar(todos.values.toList())
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "No se pudieron actualizar los equipos", e)
+        }
+    }
 
     /**
      * Disciplinas y lo que hace cada una. Si falla (sin red, backend anterior a V53) se conservan las
@@ -416,6 +453,7 @@ class SubestacionRepositoryImpl @Inject constructor(
 
             sincronizarObservacionesFrecuentes()
             sincronizarItemsIntervenidos()
+            sincronizarEquipos()
 
             Result.success(Unit)
         } catch (e: Exception) {
@@ -528,7 +566,9 @@ class SubestacionRepositoryImpl @Inject constructor(
                 conjuntoOtro = edicion.conjuntoOtro,
                 elementoOtro = edicion.elementoOtro,
                 elementosMarcados = edicion.elementosMarcados?.map { it.toDto() },
-                elementosOtros = edicion.elementosOtros?.map { it.toDto() }
+                elementosOtros = edicion.elementosOtros?.map { it.toDto() },
+                repuestos = edicion.repuestos?.map { it.toDto() },
+                lecturasHoras = edicion.lecturasHoras?.map { it.toDto() }
             )
             val response = apiService.editarEjecucionSubestacion(id, request)
             if (response.isSuccessful && response.body() != null) {

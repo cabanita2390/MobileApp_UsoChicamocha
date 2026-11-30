@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.Disciplina
@@ -15,10 +16,13 @@ data class DisciplinaCacheEntity(
     val conjuntos: String,
     val usaElementos: Boolean,
     val usaEquipos: Boolean,
-    val usaControles: Boolean
+    val usaControles: Boolean,
+    /** Backend V55: la visita tiene el paso «Repuestos». */
+    @ColumnInfo(defaultValue = "0") val usaRepuestos: Boolean = false
 )
 
 fun DisciplinaCacheEntity.toDomain() = Disciplina(
     codigo = codigo, nombre = nombre, sigla = sigla, orden = orden, capturaMovil = capturaMovil,
-    conjuntos = conjuntos, usaElementos = usaElementos, usaEquipos = usaEquipos, usaControles = usaControles
+    conjuntos = conjuntos, usaElementos = usaElementos, usaEquipos = usaEquipos, usaControles = usaControles,
+    usaRepuestos = usaRepuestos
 )

@@ -78,9 +78,10 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.LlantaConfigCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ItemIntervenidoCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.DisciplinaCacheEntity::class,
-        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ConjuntoElementoCacheEntity::class
+        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ConjuntoElementoCacheEntity::class,
+        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class
     ],
-    version = 58,
+    version = 59,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -994,6 +995,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Hoja de vida (backend V55): caché de equipos por estación, repuestos de cada elemento, si un
+         * conjunto tiene varios equipos o lleva horas, el paso «Repuestos» de la disciplina, y los
+         * repuestos y horas de las visitas en cola. Lo encolado antes queda sin repuestos ni horas.
+         */
+        val MIGRATION_58_59 = object : Migration(58, 59) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mant_equipo_cache` (`id` INTEGER NOT NULL, `estacionId` INTEGER NOT NULL, " +
+                        "`conjuntoId` INTEGER NOT NULL, `nombre` TEXT NOT NULL, `llevaHoras` INTEGER NOT NULL, " +
+                        "`orden` INTEGER NOT NULL, `ultimaLecturaHoras` INTEGER, `ultimaLecturaFecha` TEXT, PRIMARY KEY(`id`))"
+                )
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `repuestosJson` TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `variosEquipos` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `llevaHoras` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `mant_disciplina_cache` ADD COLUMN `usaRepuestos` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `repuestosJson` TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `lecturasHorasJson` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         /** Foto pendiente cuyo archivo ya no existe: deja de reintentarse y la Cola lo avisa. */
         val MIGRATION_48_49 = object : Migration(48, 49) {
             override fun migrate(database: SupportSQLiteDatabase) {
@@ -1030,4 +1052,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun itemIntervenidoCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ItemIntervenidoCacheDao
     abstract fun disciplinaCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.DisciplinaCacheDao
     abstract fun conjuntoElementoCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ConjuntoElementoCacheDao
+    abstract fun equipoCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.EquipoCacheDao
 }

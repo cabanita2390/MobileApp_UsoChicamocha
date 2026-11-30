@@ -56,7 +56,7 @@ class NoProgramadasPaginadasTest {
             context, db.ejecucionDao(), db.estacionCacheDao(), db.actividadCacheDao(), db.imageDao(), api,
             db.cumplimientoCacheDao(), db.ejecucionDetalleCacheDao(), db.ejecucionNoProgramadaCacheDao(),
             db.ordenAsignadaCacheDao(), mockk(relaxed = true), db.itemIntervenidoCacheDao(), db.disciplinaCacheDao(),
-            db.conjuntoElementoCacheDao()
+            db.conjuntoElementoCacheDao(), db.equipoCacheDao()
         )
     }
 

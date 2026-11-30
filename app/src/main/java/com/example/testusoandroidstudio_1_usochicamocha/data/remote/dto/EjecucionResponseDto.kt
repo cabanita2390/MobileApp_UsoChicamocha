@@ -6,6 +6,8 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EdicionDeta
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EjecucionDetalle
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EvidenciaDetalle
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemRef
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaDetalle
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoDetalle
 import com.google.gson.annotations.SerializedName
 
 data class EvidenciaSubestacionDto(
@@ -50,7 +52,10 @@ data class EjecucionResponseDto(
     @SerializedName("conjuntos") val conjuntos: List<ItemRefDto>? = null,
     @SerializedName("elementos") val elementos: List<ItemRefDto>? = null,
     @SerializedName("conjuntoOtro") val conjuntoOtro: String? = null,
-    @SerializedName("elementoOtro") val elementoOtro: String? = null
+    @SerializedName("elementoOtro") val elementoOtro: String? = null,
+    // Hoja de vida (backend V55). Nulos en backends anteriores y detalles ya cacheados.
+    @SerializedName("repuestos") val repuestos: List<RepuestoVisitaResponseDto>? = null,
+    @SerializedName("lecturasHoras") val lecturasHoras: List<LecturaHorasResponseDto>? = null
 )
 
 data class ItemRefDto(
@@ -58,7 +63,37 @@ data class ItemRefDto(
     @SerializedName("nombre") val nombre: String,
     /** Solo elementos (backend V54): conjunto donde se trabajó; null = "sin conjunto". */
     @SerializedName("conjuntoId") val conjuntoId: Long? = null,
-    @SerializedName("detalle") val detalle: String? = null
+    @SerializedName("detalle") val detalle: String? = null,
+    /** Solo elementos (backend V55): equipo donde se trabajó. */
+    @SerializedName("equipoId") val equipoId: Long? = null,
+    @SerializedName("equipoNombre") val equipoNombre: String? = null
+)
+
+/** Espejo de RepuestoVisitaResponse. */
+data class RepuestoVisitaResponseDto(
+    @SerializedName("equipoId") val equipoId: Long? = null,
+    @SerializedName("equipoNombre") val equipoNombre: String? = null,
+    @SerializedName("conjuntoId") val conjuntoId: Long? = null,
+    @SerializedName("conjuntoNombre") val conjuntoNombre: String? = null,
+    @SerializedName("elementoId") val elementoId: Long,
+    @SerializedName("elementoNombre") val elementoNombre: String,
+    @SerializedName("elementoCompleto") val elementoCompleto: Boolean? = null,
+    @SerializedName("repuestoId") val repuestoId: Long? = null,
+    @SerializedName("repuestoNombre") val repuestoNombre: String,
+    @SerializedName("porRevisar") val porRevisar: Boolean? = null,
+    @SerializedName("cantidad") val cantidad: Double? = null,
+    @SerializedName("unidad") val unidad: String? = null,
+    @SerializedName("proximoCambioFecha") val proximoCambioFecha: String? = null,
+    @SerializedName("proximoCambioHoras") val proximoCambioHoras: Int? = null
+)
+
+/** Espejo de LecturaHorasResponse. */
+data class LecturaHorasResponseDto(
+    @SerializedName("equipoId") val equipoId: Long,
+    @SerializedName("equipoNombre") val equipoNombre: String,
+    @SerializedName("horas") val horas: Int,
+    @SerializedName("fecha") val fecha: String? = null,
+    @SerializedName("sospechosa") val sospechosa: Boolean? = null
 )
 
 data class OrdenRefDto(
@@ -97,8 +132,22 @@ fun EjecucionResponseDto.toEntity(localId: Int): EjecucionEntity {
         elementoOtro = elementoOtro,
         elementosMarcadosJson = com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.marcasAJson(
             elementos.orEmpty().mapNotNull { e ->
-                e.conjuntoId?.let { com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcado(it, e.id, e.detalle) }
+                e.conjuntoId?.let { com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcado(it, e.id, e.detalle, e.equipoId) }
             }
+        ),
+        repuestosJson = com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.repuestosAJson(
+            repuestos.orEmpty().map { r ->
+                com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCambiado(
+                    equipoId = r.equipoId, conjuntoId = r.conjuntoId ?: 0L, elementoId = r.elementoId,
+                    repuestoId = r.repuestoId, elementoCompleto = r.elementoCompleto == true,
+                    cantidad = (r.cantidad ?: 1.0).toInt().coerceAtLeast(1), nombre = r.repuestoNombre,
+                    unidad = r.unidad ?: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo.UNIDAD_POR_DEFECTO,
+                    proximoCambioFecha = r.proximoCambioFecha
+                )
+            }
+        ),
+        lecturasHorasJson = com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.lecturasAJson(
+            lecturasHoras.orEmpty().map { com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaHoras(it.equipoId, it.horas) }
         )
     )
 }
@@ -128,9 +177,19 @@ fun EjecucionResponseDto.toDomain(): EjecucionDetalle {
         ediciones = ediciones.map { EdicionDetalle(it.usuario, it.motivo, it.editadoEn) },
         deOrden = orden != null,
         conjuntos = conjuntos.orEmpty().map { ItemRef(it.id, it.nombre) },
-        elementos = elementos.orEmpty().map { ItemRef(it.id, it.nombre, it.conjuntoId, it.detalle) },
+        elementos = elementos.orEmpty().map { ItemRef(it.id, it.nombre, it.conjuntoId, it.detalle, it.equipoId, it.equipoNombre) },
         conjuntoOtro = conjuntoOtro,
-        elementoOtro = elementoOtro
+        elementoOtro = elementoOtro,
+        repuestos = repuestos.orEmpty().map { r ->
+            RepuestoDetalle(
+                equipoId = r.equipoId, equipoNombre = r.equipoNombre, conjuntoId = r.conjuntoId, conjuntoNombre = r.conjuntoNombre,
+                elementoId = r.elementoId, elementoNombre = r.elementoNombre, elementoCompleto = r.elementoCompleto == true,
+                repuestoId = r.repuestoId, repuestoNombre = r.repuestoNombre, porRevisar = r.porRevisar == true,
+                cantidad = r.cantidad ?: 1.0, unidad = r.unidad ?: "unidad",
+                proximoCambioFecha = r.proximoCambioFecha, proximoCambioHoras = r.proximoCambioHoras
+            )
+        },
+        lecturasHoras = lecturasHoras.orEmpty().map { LecturaDetalle(it.equipoId, it.equipoNombre, it.horas, it.sospechosa == true) }
     )
 }
 

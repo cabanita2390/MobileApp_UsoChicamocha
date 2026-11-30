@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido
 
@@ -14,8 +15,13 @@ data class ItemIntervenidoCacheEntity(
     val nombre: String,
     val disciplina: String,
     /** Solo conjuntos: código del ícono elegido en la web; null = genérico. */
-    val icono: String? = null
+    val icono: String? = null,
+    /** Solo conjuntos (backend V55): varios equipos por estación y si llevan horas. */
+    @ColumnInfo(defaultValue = "0") val variosEquipos: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val llevaHoras: Boolean = false
 )
 
-fun ItemIntervenidoCacheEntity.toDomain() =
-    ItemIntervenido(id = id, nombre = nombre, disciplina = disciplina, tipo = tipo, icono = icono)
+fun ItemIntervenidoCacheEntity.toDomain() = ItemIntervenido(
+    id = id, nombre = nombre, disciplina = disciplina, tipo = tipo, icono = icono,
+    variosEquipos = variosEquipos, llevaHoras = llevaHoras
+)

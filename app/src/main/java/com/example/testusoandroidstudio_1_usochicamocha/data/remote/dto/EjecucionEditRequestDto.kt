@@ -26,5 +26,8 @@ data class EjecucionEditRequestDto(
     /** Elementos marcados, cada uno con su conjunto (backend V54). */
     @SerializedName("elementosMarcados") val elementosMarcados: List<ElementoMarcadoDto>? = null,
     /** "Otro" en los elementos de un conjunto. */
-    @SerializedName("elementosOtros") val elementosOtros: List<ElementoOtroDto>? = null
+    @SerializedName("elementosOtros") val elementosOtros: List<ElementoOtroDto>? = null,
+    /** Hoja de vida. null = el servidor los deja como estaban; lista vacía = se quitan. */
+    @SerializedName("repuestos") val repuestos: List<RepuestoVisitaDto>? = null,
+    @SerializedName("lecturasHoras") val lecturasHoras: List<LecturaHorasDto>? = null
 )

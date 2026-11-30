@@ -46,6 +46,9 @@ interface SubestacionRepository {
     fun getActividadesCache(): Flow<List<ActividadCatalogo>>
     /** Conjuntos y elementos de «¿Qué se intervino?» (Eléctrico), de todas las disciplinas. */
     fun getItemsIntervenidosCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido>>
+
+    /** Equipos de cada estación guardados en el teléfono (Motor 3…), con su última lectura de horas. */
+    fun getEquiposCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo>>
     suspend fun sincronizarCatalogos(): Result<Unit>
     /** Top de observaciones por disciplina y tipo de actividad (clave: "ELECTRICO:INSPECCION", ver [claveObsFrecuentes]), del último sync. */
     fun getObservacionesFrecuentes(): Flow<Map<String, List<String>>>

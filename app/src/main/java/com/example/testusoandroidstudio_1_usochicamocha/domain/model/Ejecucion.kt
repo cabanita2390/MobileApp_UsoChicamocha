@@ -3,6 +3,8 @@ package com.example.testusoandroidstudio_1_usochicamocha.domain.model
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EjecucionEntity
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.marcasAJson
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.otrosAJson
+import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.lecturasAJson
+import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.repuestosAJson
 
 /**
  * Ejecución de mantenimiento civil de subestaciones en la capa de Dominio — el objeto
@@ -49,7 +51,10 @@ data class Ejecucion(
     val elementoOtro: String? = null,
     /** Elementos marcados, cada uno con su conjunto (en vez de [elementoIds], que queda para la cola vieja). */
     val elementosMarcados: List<ElementoMarcado> = emptyList(),
-    val elementosOtros: List<ElementoOtro> = emptyList()
+    val elementosOtros: List<ElementoOtro> = emptyList(),
+    /** Hoja de vida: repuestos cambiados y horas leídas (vacíos si no hubo o la disciplina no los usa). */
+    val repuestos: List<RepuestoCambiado> = emptyList(),
+    val lecturasHoras: List<LecturaHoras> = emptyList()
 )
 
 fun Ejecucion.toEntity(): EjecucionEntity {
@@ -82,6 +87,8 @@ fun Ejecucion.toEntity(): EjecucionEntity {
         conjuntoOtro = conjuntoOtro,
         elementoOtro = elementoOtro,
         elementosMarcadosJson = marcasAJson(elementosMarcados),
-        elementosOtrosJson = otrosAJson(elementosOtros)
+        elementosOtrosJson = otrosAJson(elementosOtros),
+        repuestosJson = repuestosAJson(repuestos),
+        lecturasHorasJson = lecturasAJson(lecturasHoras)
     )
 }

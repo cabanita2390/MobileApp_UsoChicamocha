@@ -115,10 +115,11 @@ object RepositoryModule {
         dataStore: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
         itemIntervenidoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ItemIntervenidoCacheDao,
         disciplinaCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.DisciplinaCacheDao,
-        conjuntoElementoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ConjuntoElementoCacheDao
+        conjuntoElementoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ConjuntoElementoCacheDao,
+        equipoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.EquipoCacheDao
     ): SubestacionRepository = SubestacionRepositoryImpl(
         context, ejecucionDao, estacionCacheDao, actividadCacheDao, imageDao, apiService,
         cumplimientoCacheDao, ejecucionDetalleCacheDao, ejecucionNoProgramadaCacheDao, ordenAsignadaCacheDao, dataStore,
-        itemIntervenidoCacheDao, disciplinaCacheDao, conjuntoElementoCacheDao
+        itemIntervenidoCacheDao, disciplinaCacheDao, conjuntoElementoCacheDao, equipoCacheDao
     )
 }

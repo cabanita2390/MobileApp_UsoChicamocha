@@ -33,6 +33,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.BuildConfig
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.Disciplina
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EdicionDetalle
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.usaIntervenido
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.usaRepuestos
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EjecucionDetalle
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EvidenciaDetalle
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStatusTopBar
@@ -202,11 +203,49 @@ private fun DetalleContenido(d: EjecucionDetalle, disciplinas: List<Disciplina>,
                         FilaDetalle("Conjuntos y elementos", "No aplica")
                     } else {
                         d.conjuntos.forEach { c ->
-                            val adentro = d.elementos.filter { it.conjuntoId == c.id }.map(etiqueta)
-                            FilaDetalle(c.nombre, if (adentro.isEmpty()) "Sin elementos marcados" else adentro.joinToString(", "))
+                            val adentro = d.elementos.filter { it.conjuntoId == c.id }
+                            if (adentro.isEmpty()) {
+                                FilaDetalle(c.nombre, "Sin elementos marcados")
+                            } else {
+                                // Hoja de vida: una fila por equipo (Motor eléctrico 3) cuando tiene otro nombre que el conjunto.
+                                adentro.groupBy { it.equipoNombre }.forEach { (equipo, elems) ->
+                                    FilaDetalle(equipo?.takeIf { it != c.nombre } ?: c.nombre, elems.joinToString(", ") { etiqueta(it) })
+                                }
+                            }
                         }
                         d.conjuntoOtro?.takeIf { it.isNotBlank() }?.let { FilaDetalle("Otro conjunto", it) }
                         if (sueltos.isNotEmpty()) FilaDetalle("Sin conjunto", sueltos.joinToString(", "))
+                    }
+                }
+
+                // Hoja de vida: repuestos cambiados y horas del horómetro.
+                if (d.repuestos.isNotEmpty() || disciplinas.usaRepuestos(d.disciplina)) {
+                    SeccionEncabezado("REPUESTOS")
+                    if (d.repuestos.isEmpty()) {
+                        FilaDetalle("Repuestos", "No se cambiaron")
+                    } else {
+                        d.repuestos.forEach { r ->
+                            val cantidad = com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.cantidadTexto(r.cantidad, r.unidad)
+                            val proximo = listOfNotNull(
+                                r.proximoCambioFecha?.let { "próximo cambio ${com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.fechaDiaMesAnio(it)}" },
+                                r.proximoCambioHoras?.let { "próximo cambio a las ${com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.miles(it)} h" },
+                                "por revisar".takeIf { r.porRevisar }
+                            )
+                            FilaDetalle(
+                                r.equipoNombre ?: r.conjuntoNombre ?: "Sin equipo",
+                                (listOf("${r.elementoNombre}: ${r.repuestoNombre}", cantidad) + proximo).joinToString(" · ")
+                            )
+                        }
+                    }
+                }
+                if (d.lecturasHoras.isNotEmpty()) {
+                    SeccionEncabezado("HORAS DE FUNCIONAMIENTO")
+                    d.lecturasHoras.forEach { l ->
+                        FilaDetalle(
+                            l.equipoNombre,
+                            "${com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.miles(l.horas)} h" +
+                                if (l.sospechosa) " · menos que la lectura anterior" else ""
+                        )
                     }
                 }
 

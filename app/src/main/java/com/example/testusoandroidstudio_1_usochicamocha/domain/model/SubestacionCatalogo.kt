@@ -27,7 +27,11 @@ data class ItemIntervenido(
     /** Solo conjuntos: código del ícono elegido en la web (SUBESTACION, GABINETE…); null = genérico. */
     val icono: String? = null,
     /** Solo conjuntos: lo que tiene adentro, en orden (el conjunto es la caja y estos su contenido). */
-    val elementos: List<ElementoDeConjunto> = emptyList()
+    val elementos: List<ElementoDeConjunto> = emptyList(),
+    /** Solo conjuntos: cada estación tiene varios (Motores): el operario dice cuál («¿Cuál motor?»). */
+    val variosEquipos: Boolean = false,
+    /** Solo conjuntos: sus equipos tienen horómetro y la visita pregunta las horas. */
+    val llevaHoras: Boolean = false
 ) {
     companion object {
         const val CONJUNTO = "CONJUNTO"
@@ -35,18 +39,78 @@ data class ItemIntervenido(
     }
 }
 
-/** Un elemento dentro de un conjunto. [pideDetalle]: al marcarlo se escribe cómo se encuentra. */
+/**
+ * Un elemento dentro de un conjunto. [pideDetalle]: al marcarlo se escribe cómo se encuentra.
+ * [repuestos]: los botones del paso «Repuestos» (los de Configuración, sin los «Por revisar»).
+ */
 data class ElementoDeConjunto(
     val id: Long,
     val nombre: String,
-    val pideDetalle: Boolean = false
+    val pideDetalle: Boolean = false,
+    val repuestos: List<RepuestoCatalogo> = emptyList()
 )
 
-/** Un elemento marcado en la visita, dentro de su conjunto, con el texto si lo pide. */
+/** Un repuesto de un elemento, con cada cuánto se cambia (en meses o en horas, o ninguno). */
+data class RepuestoCatalogo(
+    val id: Long,
+    val nombre: String,
+    val unidad: String = UNIDAD_POR_DEFECTO,
+    val vidaUtilMeses: Int? = null,
+    val vidaUtilHoras: Int? = null
+) {
+    companion object {
+        const val UNIDAD_POR_DEFECTO = "unidad"
+    }
+}
+
+/**
+ * Un equipo de una estación (Motor eléctrico 3), guardado en el teléfono para preguntar «¿Cuál?» sin
+ * señal. [ultimaLecturaHoras] es lo que marcaba el horómetro la última vez (referencia para el operario).
+ */
+data class EquipoCatalogo(
+    val id: Long,
+    val estacionId: Long,
+    val conjuntoId: Long,
+    val nombre: String,
+    val llevaHoras: Boolean = false,
+    val orden: Int = 0,
+    val ultimaLecturaHoras: Int? = null,
+    val ultimaLecturaFecha: String? = null
+)
+
+/**
+ * Un elemento marcado en la visita, dentro de su conjunto, con el texto si lo pide. [equipoId] dice en
+ * cuál equipo (Motor 3); null en conjuntos de un solo equipo sin cargar o registros anteriores.
+ */
 data class ElementoMarcado(
     val conjuntoId: Long,
     val elementoId: Long,
-    val detalle: String? = null
+    val detalle: String? = null,
+    val equipoId: Long? = null
+)
+
+/**
+ * Un repuesto cambiado en la visita (paso «Repuestos»). Va uno de tres: [repuestoId] (botón del
+ * catálogo), [elementoCompleto] («Se cambió completo») o [repuestoOtro] («Otro», queda «Por revisar»).
+ * [nombre], [unidad] y [proximoCambioFecha] son para mostrarlo en el teléfono; el servidor los calcula.
+ */
+data class RepuestoCambiado(
+    val equipoId: Long? = null,
+    val conjuntoId: Long,
+    val elementoId: Long,
+    val repuestoId: Long? = null,
+    val elementoCompleto: Boolean = false,
+    val repuestoOtro: String? = null,
+    val cantidad: Int = 1,
+    val nombre: String = "",
+    val unidad: String = RepuestoCatalogo.UNIDAD_POR_DEFECTO,
+    val proximoCambioFecha: String? = null
+)
+
+/** Horas que marcaba el horómetro de un equipo en la visita. */
+data class LecturaHoras(
+    val equipoId: Long,
+    val horas: Int
 )
 
 /** "Otro" en los elementos de un conjunto: el backend lo agrega a ese conjunto para la próxima vez. */

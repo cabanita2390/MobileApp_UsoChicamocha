@@ -62,7 +62,8 @@ object DatabaseModule {
                 AppDatabase.MIGRATION_54_55,
                 AppDatabase.MIGRATION_55_56,
                 AppDatabase.MIGRATION_56_57,
-                AppDatabase.MIGRATION_57_58
+                AppDatabase.MIGRATION_57_58,
+                AppDatabase.MIGRATION_58_59
             )
             // Base recién creada: con las disciplinas sembradas, para no mostrar "0 citas" sin red.
             .addCallback(AppDatabase.SEMBRAR_AL_CREAR)
@@ -172,6 +173,11 @@ object DatabaseModule {
     @Singleton
     fun provideConjuntoElementoCacheDao(db: AppDatabase): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ConjuntoElementoCacheDao =
         db.conjuntoElementoCacheDao()
+
+    @Provides
+    @Singleton
+    fun provideEquipoCacheDao(db: AppDatabase): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.EquipoCacheDao =
+        db.equipoCacheDao()
 
     @Provides
     @Singleton

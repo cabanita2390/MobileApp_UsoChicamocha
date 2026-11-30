@@ -92,6 +92,8 @@ class CapturaViewModelTest {
     lateinit var obtenerOrdenAsignadaUseCase: com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerOrdenAsignadaUseCase
     @MockK
     lateinit var obtenerItemsIntervenidosUseCase: ObtenerItemsIntervenidosUseCase
+    @MockK
+    lateinit var obtenerEquiposUseCase: com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerEquiposUseCase
 
     private lateinit var viewModel: CapturaViewModel
 
@@ -138,6 +140,7 @@ class CapturaViewModelTest {
         coEvery { obtenerOrdenAsignadaUseCase(any()) } returns null
         coEvery { obtenerOrdenAsignadaUseCase(7L) } returns orden
         every { obtenerItemsIntervenidosUseCase() } returns flowOf(emptyList())
+        every { obtenerEquiposUseCase() } returns flowOf(emptyList())
     }
 
     private fun createViewModel(savedStateHandle: SavedStateHandle = SavedStateHandle()) {
@@ -155,6 +158,7 @@ class CapturaViewModelTest {
             obtenerObservacionesFrecuentesUseCase,
             obtenerOrdenAsignadaUseCase,
             obtenerItemsIntervenidosUseCase,
+            obtenerEquiposUseCase,
             savedStateHandle
         )
     }
@@ -1297,6 +1301,8 @@ class CapturaViewModelTest {
 
     @Test
     fun `las sugerencias de observaciones son las de la disciplina elegida`() = runTest {
+        // Sin las disciplinas del backend, Eléctrico no se deja elegir.
+        conDisciplinasDelBackend()
         every { obtenerObservacionesFrecuentesUseCase() } returns flowOf(
             mapOf(
                 claveObsFrecuentes("CIVIL", "INSPECCION") to listOf("Muro en buen estado"),
@@ -1310,5 +1316,337 @@ class CapturaViewModelTest {
 
         viewModel.onDisciplinaSeleccionada("ELECTRICO")
         assertEquals(listOf("Tablero sin novedades"), viewModel.uiState.value.observacionesRapidas)
+    }
+
+    // ---- Hoja de vida: «¿Cuál motor?», paso «Repuestos» y horas del horómetro ----
+
+    private val terminal = com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo(
+        id = 12L, nombre = "Terminal de ojo 4/0", vidaUtilMeses = 6
+    )
+    private val motores = ItemIntervenido(
+        id = 103L, nombre = "Motores", disciplina = "ELECTRICO", tipo = ItemIntervenido.CONJUNTO,
+        variosEquipos = true, llevaHoras = true,
+        elementos = listOf(
+            ElementoDeConjunto(311L, "Borneras de potencia", repuestos = listOf(terminal)),
+            ElementoDeConjunto(312L, "Cableado y conexiones")
+        )
+    )
+    private val motor1 = com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo(
+        id = 31L, estacionId = estacion.id, conjuntoId = motores.id, nombre = "Motor eléctrico 1", llevaHoras = true, orden = 1
+    )
+    private val motor3 = com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo(
+        id = 33L, estacionId = estacion.id, conjuntoId = motores.id, nombre = "Motor eléctrico 3", llevaHoras = true, orden = 3,
+        ultimaLecturaHoras = 1200, ultimaLecturaFecha = hoy.minusDays(30).toString()
+    )
+    /** Un motor de otra estación: no sale en «¿Cuál?». */
+    private val motorOtraEstacion = motor1.copy(id = 99L, estacionId = 77L, nombre = "Motor eléctrico 9")
+
+    /** Eléctrico como lo sirve el backend desde V55: con equipos y con el paso «Repuestos». */
+    private fun conHojaDeVida() {
+        DisciplinasVigentes.actualizar(
+            listOf(
+                Disciplina("CIVIL", "Civil", "C", 1, true, Disciplina.CONJUNTOS_NO, false, false, false),
+                Disciplina("ELECTRICO", "Eléctrico", "E", 2, true, Disciplina.CONJUNTOS_OBLIGATORIO, true, true, false, usaRepuestos = true)
+            )
+        )
+        every { obtenerActividadesCacheUseCase() } returns flowOf(listOf(actividad, actividadElectrica))
+        every { obtenerItemsIntervenidosUseCase() } returns flowOf(listOf(transformador, motores))
+        every { obtenerEquiposUseCase() } returns flowOf(listOf(motor1, motor3, motorOtraEstacion))
+    }
+
+    @Test
+    fun `con varios motores pregunta cual y no deja seguir sin elegir`() = runTest {
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        assertEquals(listOf(PASO_CONTEXTO, PASO_ACTIVIDAD, PASO_INTERVENIDO, PASO_REPUESTOS, PASO_RESULTADO, PASO_EVIDENCIA), viewModel.uiState.value.pasos)
+
+        viewModel.onConjuntoToggle(motores.id)
+        var s = viewModel.uiState.value
+        assertTrue(s.preguntaCual(motores))
+        assertEquals("Solo los de la estación elegida", listOf(motor1, motor3), s.equiposDe(motores.id))
+        assertEquals(listOf(motores), s.conjuntosSinElegir)
+        assertFalse("Hay que decir cuál motor", viewModel.esPasoValido(3))
+
+        viewModel.onEquipoToggle(motores.id, motor3.id)
+        viewModel.onElementoToggle(motores.id, 311L, motor3.id)
+        s = viewModel.uiState.value
+        assertTrue(viewModel.esPasoValido(3))
+        assertEquals(listOf("Motor eléctrico 3"), s.gruposElementos.map { it.titulo })
+        assertEquals(listOf(ElementoMarcado(motores.id, 311L, null, motor3.id)), s.elementosAEnviar)
+        assertEquals("Motor eléctrico 3: Borneras de potencia", resumenIntervenido(s))
+        assertEquals("Conjunto + motor + elemento", 3, s.totalIntervenido)
+    }
+
+    @Test
+    fun `quitar un motor se lleva sus elementos, su repuesto y sus horas`() = runTest {
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motores.id)
+        viewModel.onEquipoToggle(motores.id, motor1.id)
+        viewModel.onEquipoToggle(motores.id, motor3.id)
+        viewModel.onElementoToggle(motores.id, 311L, motor1.id)
+        viewModel.onElementoToggle(motores.id, 311L, motor3.id)
+        viewModel.onRepuestoElegido(MarcaElemento(motores.id, 311L, motor3.id), terminal.id)
+        viewModel.onHorasChange(motor3.id, "1250")
+
+        viewModel.onEquipoToggle(motores.id, motor3.id)
+
+        val s = viewModel.uiState.value
+        assertEquals(setOf(MarcaElemento(motores.id, 311L, motor1.id)), s.elementosMarcados)
+        assertTrue(s.repuestosElegidos.isEmpty())
+        assertNull(s.horasEscritas[motor3.id])
+    }
+
+    @Test
+    fun `al guardar lleva el equipo de cada elemento, el repuesto con su proximo cambio y las horas`() = runTest {
+        val guardada = io.mockk.slot<Ejecucion>()
+        coEvery { guardarEjecucionLocalUseCase(capture(guardada), any()) } just Runs
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motores.id)
+        viewModel.onEquipoToggle(motores.id, motor3.id)
+        viewModel.onElementoToggle(motores.id, 311L, motor3.id)
+        viewModel.onSiguiente()
+        assertEquals(PASO_REPUESTOS, viewModel.uiState.value.pasoActual)
+        assertFalse("Hay que responder Sí o No", viewModel.esPasoValido(4))
+
+        viewModel.onCambioRepuestos(true)
+        val parte = MarcaElemento(motores.id, 311L, motor3.id)
+        assertEquals("Con Sí se abre la primera parte", parte, viewModel.uiState.value.parteAbierta)
+        assertFalse("Con Sí hay que tocar la parte del repuesto", viewModel.esPasoValido(4))
+        viewModel.onRepuestoElegido(parte, terminal.id)
+        viewModel.onCantidadRepuesto(parte, 1)
+        assertEquals(listOf(motor3), viewModel.uiState.value.equiposConHoras.filter { it.id == motor3.id })
+        viewModel.onHorasChange(motor3.id, "1.240 h")
+        assertTrue(viewModel.esPasoValido(4))
+        val proximo = hoy.plusMonths(6).toString()
+        assertEquals(
+            "Motor eléctrico 3 › Borneras de potencia: Terminal de ojo 4/0 · 2 unidades · próximo cambio ${fechaDiaMesAnio(proximo)}",
+            resumenRepuestos(viewModel.uiState.value)
+        )
+        assertEquals("Motor eléctrico 3: 1.240 h", resumenHoras(viewModel.uiState.value))
+
+        viewModel.onSiguiente()
+        viewModel.onResultadoChange("CONFORME")
+        viewModel.onObservacionesChange("Se cambia terminal")
+        viewModel.onSiguiente()
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+
+        val e = guardada.captured
+        assertEquals(listOf(ElementoMarcado(motores.id, 311L, null, motor3.id)), e.elementosMarcados)
+        assertEquals(
+            listOf(
+                com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCambiado(
+                    equipoId = motor3.id, conjuntoId = motores.id, elementoId = 311L, repuestoId = terminal.id,
+                    cantidad = 2, nombre = "Terminal de ojo 4/0", unidad = "unidad", proximoCambioFecha = proximo
+                )
+            ),
+            e.repuestos
+        )
+        assertEquals(listOf(com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaHoras(motor3.id, 1240)), e.lecturasHoras)
+    }
+
+    @Test
+    fun `con No no se mandan repuestos y Otro sin escribir no deja seguir`() = runTest {
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(transformador.id)
+        viewModel.onElementoToggle(transformador.id, 301L)
+        viewModel.onSiguiente()
+
+        viewModel.onCambioRepuestos(true)
+        val parte = MarcaElemento(transformador.id, 301L)
+        viewModel.onRepuestoOtro(parte)
+        assertTrue(viewModel.uiState.value.repuestoOtroSinTexto)
+        assertFalse(viewModel.esPasoValido(4))
+        viewModel.onRepuestoOtroTexto(parte, "  Fusible de 10 A ")
+        assertTrue(viewModel.esPasoValido(4))
+        val r = viewModel.uiState.value.repuestosAEnviar.single()
+        assertEquals("Fusible de 10 A", r.repuestoOtro)
+        assertNull(r.repuestoId)
+        assertFalse(r.elementoCompleto)
+
+        viewModel.onCambioRepuestos(false)
+        assertTrue(viewModel.esPasoValido(4))
+        assertTrue(viewModel.uiState.value.repuestosAEnviar.isEmpty())
+        assertEquals("No se cambiaron", resumenRepuestos(viewModel.uiState.value))
+    }
+
+    @Test
+    fun `unas horas menores que la vez pasada piden confirmar`() = runTest {
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motores.id)
+        viewModel.onEquipoToggle(motores.id, motor3.id)
+        viewModel.onSiguiente()
+        viewModel.onCambioRepuestos(false)
+
+        viewModel.onHorasChange(motor3.id, "1000")
+        assertFalse(viewModel.esPasoValido(4))
+        assertEquals(listOf(motor3), viewModel.uiState.value.horasPorConfirmar)
+        viewModel.onHorasConfirmadas(motor3.id)
+        assertTrue(viewModel.esPasoValido(4))
+        // Si las cambia, hay que volver a confirmar.
+        viewModel.onHorasChange(motor3.id, "900")
+        assertFalse(viewModel.esPasoValido(4))
+    }
+
+    @Test
+    fun `editar carga el motor elegido, el repuesto y las horas y los manda de vuelta`() = runTest {
+        conHojaDeVida()
+        coEvery { obtenerDetalleEjecucionUseCase(56L) } returns Result.success(
+            detalleFixture().copy(
+                id = 56L, disciplina = "ELECTRICO", estacionId = estacion.id,
+                conjuntos = listOf(ItemRef(motores.id, motores.nombre)),
+                elementos = listOf(ItemRef(311L, "Borneras de potencia", conjuntoId = motores.id, equipoId = motor3.id, equipoNombre = motor3.nombre)),
+                repuestos = listOf(
+                    com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoDetalle(
+                        equipoId = motor3.id, equipoNombre = motor3.nombre, conjuntoId = motores.id, conjuntoNombre = "Motores",
+                        elementoId = 311L, elementoNombre = "Borneras de potencia", elementoCompleto = false, repuestoId = terminal.id,
+                        repuestoNombre = terminal.nombre, porRevisar = false, cantidad = 1.0, unidad = "unidad",
+                        proximoCambioFecha = null, proximoCambioHoras = null
+                    )
+                ),
+                lecturasHoras = listOf(com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaDetalle(motor3.id, motor3.nombre, 1240, false))
+            )
+        )
+        var enviada: EjecucionEdicion? = null
+        coEvery { editarEjecucionUseCase(56L, any()) } answers { enviada = secondArg(); Result.success(detalleFixture()) }
+        createViewModel()
+        advanceUntilIdle()
+        viewModel.cargarParaEditar(56L)
+        advanceUntilIdle()
+
+        val s = viewModel.uiState.value
+        assertEquals(mapOf(motores.id to setOf(motor3.id)), s.equiposElegidos)
+        assertEquals(true, s.cambioRepuestos)
+        assertEquals(terminal.id, s.repuestosElegidos[MarcaElemento(motores.id, 311L, motor3.id)]?.repuestoId)
+
+        viewModel.onMotivoEdicionChange("Se corrige la cantidad de terminales")
+        repeat(s.nSteps) { viewModel.onSiguiente() }
+        advanceUntilIdle()
+
+        assertEquals(listOf(ElementoMarcado(motores.id, 311L, null, motor3.id)), enviada?.elementosMarcados)
+        assertEquals(listOf(terminal.id), enviada?.repuestos?.map { it.repuestoId })
+        assertEquals(listOf(1240), enviada?.lecturasHoras?.map { it.horas })
+    }
+
+    @Test
+    fun `el nombre de los equipos sale de lo que tienen en comun`() {
+        val e = { n: String -> motor1.copy(nombre = n) }
+        assertEquals("motor eléctrico", nombreDeLosEquipos(listOf(e("Motor eléctrico 1"), e("Motor eléctrico 3"))))
+        assertEquals("motor", nombreDeLosEquipos(listOf(e("Motor 1"), e("Motor 10"))))
+        assertEquals("No corta a mitad de palabra", "equipo", nombreDeLosEquipos(listOf(e("Motor 1"), e("Motobomba 2"))))
+        assertEquals("gabinete de potencia", nombreDeLosEquipos(listOf(e("Gabinete de potencia 1"), e("Gabinete de potencia 2"))))
+        assertEquals("equipo", nombreDeLosEquipos(emptyList()))
+    }
+
+    @Test
+    fun `cantidades y avisos de horas`() {
+        assertEquals("1 unidad", cantidadTexto(1, "unidad"))
+        assertEquals("2 unidades", cantidadTexto(2, "unidad"))
+        assertEquals("3 metro", cantidadTexto(3, "metro"))
+        assertEquals("1.240", miles(1240))
+        assertNull("Sin lectura anterior no hay con qué comparar", avisoHoras(5, motor1, hoy.toString()))
+        assertNull(avisoHoras(1250, motor3, hoy.toString()))
+        assertTrue(avisoHoras(1100, motor3, hoy.toString())!!.startsWith("Es menos que la vez pasada (1.200)"))
+        assertTrue("Más de 24 horas por día", avisoHoras(1200 + 31 * 24, motor3, hoy.toString())!!.contains("solo pasaron 30 días"))
+    }
+
+    @Test
+    fun `editar una visita cuyo motor ya se dio de baja no pierde sus elementos, repuestos ni horas`() = runTest {
+        conHojaDeVida()
+        // El motor 3 se dio de baja: el teléfono ya no lo tiene, pero hay otros dos activos en la estación.
+        val motor2 = motor1.copy(id = 32L, nombre = "Motor eléctrico 2", orden = 2)
+        every { obtenerEquiposUseCase() } returns flowOf(listOf(motor1, motor2))
+        coEvery { obtenerDetalleEjecucionUseCase(57L) } returns Result.success(
+            detalleFixture().copy(
+                id = 57L, disciplina = "ELECTRICO", estacionId = estacion.id,
+                conjuntos = listOf(ItemRef(motores.id, motores.nombre)),
+                elementos = listOf(ItemRef(311L, "Borneras de potencia", conjuntoId = motores.id, equipoId = 33L, equipoNombre = "Motor eléctrico 3")),
+                repuestos = listOf(
+                    com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoDetalle(
+                        equipoId = 33L, equipoNombre = "Motor eléctrico 3", conjuntoId = motores.id, conjuntoNombre = "Motores",
+                        elementoId = 311L, elementoNombre = "Borneras de potencia", elementoCompleto = false, repuestoId = terminal.id,
+                        repuestoNombre = terminal.nombre, porRevisar = false, cantidad = 1.0, unidad = "unidad",
+                        proximoCambioFecha = null, proximoCambioHoras = null
+                    )
+                ),
+                lecturasHoras = listOf(com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaDetalle(33L, "Motor eléctrico 3", 1240, false))
+            )
+        )
+        var enviada: EjecucionEdicion? = null
+        coEvery { editarEjecucionUseCase(57L, any()) } answers { enviada = secondArg(); Result.success(detalleFixture()) }
+        createViewModel()
+        advanceUntilIdle()
+        viewModel.cargarParaEditar(57L)
+        advanceUntilIdle()
+
+        val s = viewModel.uiState.value
+        assertTrue("El motor de la visita se ve aunque ya no esté en el teléfono",
+            s.gruposElementos.any { it.equipoId == 33L && it.titulo == "Motor eléctrico 3" })
+        viewModel.onMotivoEdicionChange("Se corrige la observación de la visita")
+        repeat(s.nSteps) { viewModel.onSiguiente() }
+        advanceUntilIdle()
+
+        assertEquals(listOf(ElementoMarcado(motores.id, 311L, null, 33L)), enviada?.elementosMarcados)
+        assertEquals(listOf(terminal.id), enviada?.repuestos?.map { it.repuestoId })
+        assertEquals(listOf(1240), enviada?.lecturasHoras?.map { it.horas })
+    }
+
+    @Test
+    fun `con un solo motor cargado en la estacion no pregunta cual y lo manda solo`() = runTest {
+        conHojaDeVida()
+        every { obtenerEquiposUseCase() } returns flowOf(listOf(motor3))
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motores.id)
+        val s = viewModel.uiState.value
+        assertFalse(s.preguntaCual(motores))
+        assertTrue(viewModel.esPasoValido(3))
+        viewModel.onElementoToggle(motores.id, 311L, motor3.id)
+        assertEquals(listOf(ElementoMarcado(motores.id, 311L, null, motor3.id)), viewModel.uiState.value.elementosAEnviar)
+    }
+
+    @Test
+    fun `cambiar de estacion borra lo marcado en los equipos de la otra`() = runTest {
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motores.id)
+        viewModel.onEquipoToggle(motores.id, motor3.id)
+        viewModel.onElementoToggle(motores.id, 311L, motor3.id)
+        viewModel.onRepuestoElegido(MarcaElemento(motores.id, 311L, motor3.id), terminal.id)
+        viewModel.onHorasChange(motor3.id, "1300")
+
+        viewModel.onEstacionSeleccionada(EstacionCatalogo(id = 77L, nombre = "Otra", tipo = "BOMBEO", frecuenciaBase = "TRIMESTRAL"))
+
+        val s = viewModel.uiState.value
+        assertTrue(s.elementosMarcados.isEmpty())
+        assertTrue(s.equiposElegidos.isEmpty())
+        assertTrue(s.repuestosElegidos.isEmpty())
+        assertTrue(s.horasEscritas.isEmpty())
+    }
+
+    @Test
+    fun `las horas solo aceptan numeros y hasta 7 cifras`() = runTest {
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        viewModel.onHorasChange(motor3.id, "1.2a3 h 45678901")
+        assertEquals("1234567", viewModel.uiState.value.horasEscritas[motor3.id])
     }
 }

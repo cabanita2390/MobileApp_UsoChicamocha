@@ -29,7 +29,36 @@ data class EjecucionDetalle(
     val conjuntos: List<ItemRef> = emptyList(),
     val elementos: List<ItemRef> = emptyList(),
     val conjuntoOtro: String? = null,
-    val elementoOtro: String? = null
+    val elementoOtro: String? = null,
+    /** Hoja de vida: repuestos cambiados y horas leídas; vacíos en registros anteriores. */
+    val repuestos: List<RepuestoDetalle> = emptyList(),
+    val lecturasHoras: List<LecturaDetalle> = emptyList()
+)
+
+/** Un repuesto cambiado, como quedó en el servidor (con su próximo cambio ya calculado). */
+data class RepuestoDetalle(
+    val equipoId: Long?,
+    val equipoNombre: String?,
+    val conjuntoId: Long?,
+    val conjuntoNombre: String?,
+    val elementoId: Long,
+    val elementoNombre: String,
+    val elementoCompleto: Boolean,
+    val repuestoId: Long?,
+    val repuestoNombre: String,
+    val porRevisar: Boolean,
+    val cantidad: Double,
+    val unidad: String,
+    val proximoCambioFecha: String?,
+    val proximoCambioHoras: Int?
+)
+
+/** Horas leídas en la visita. [sospechosa]: menor que la lectura anterior. */
+data class LecturaDetalle(
+    val equipoId: Long,
+    val equipoNombre: String,
+    val horas: Int,
+    val sospechosa: Boolean
 )
 
 /**
@@ -41,7 +70,10 @@ data class ItemRef(
     val id: Long,
     val nombre: String,
     val conjuntoId: Long? = null,
-    val detalle: String? = null
+    val detalle: String? = null,
+    /** Equipo donde se trabajó (Motor 3); null en visitas viejas o conjuntos sin equipos. */
+    val equipoId: Long? = null,
+    val equipoNombre: String? = null
 )
 
 data class EvidenciaDetalle(

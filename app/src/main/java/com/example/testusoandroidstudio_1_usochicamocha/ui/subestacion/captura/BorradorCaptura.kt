@@ -43,8 +43,27 @@ internal data class BorradorCaptura(
     val marcas: List<ElementoMarcado>? = null,
     /** "Otro elemento" abierto por conjunto, con lo escrito (puede estar vacío). */
     val otros: List<ElementoOtro>? = null,
-    val sinConjunto: List<ItemRef>? = null
+    val sinConjunto: List<ItemRef>? = null,
+    // Hoja de vida (nulos en borradores anteriores): equipos elegidos, repuestos y horas.
+    val equipos: List<EquiposElegidos>? = null,
+    val cambioRepuestos: Boolean? = null,
+    val repuestos: List<RepuestoBorrador>? = null,
+    val horas: List<HorasBorrador>? = null
 ) {
+    data class EquiposElegidos(val conjuntoId: Long, val equipoIds: List<Long>)
+
+    data class RepuestoBorrador(
+        val conjuntoId: Long,
+        val elementoId: Long,
+        val equipoId: Long?,
+        val repuestoId: Long?,
+        val completo: Boolean,
+        val otro: String?,
+        val cantidad: Int
+    )
+
+    data class HorasBorrador(val equipoId: Long, val texto: String, val confirmada: Boolean)
+
     fun aplicarA(s: CapturaUiState): CapturaUiState = s.copy(
         currentStep = currentStep,
         programacionId = programacionId,
@@ -69,11 +88,19 @@ internal data class BorradorCaptura(
         conjuntosSeleccionados = conjuntos.orEmpty().toSet(),
         conjuntoOtroActivo = conjuntoOtro != null,
         conjuntoOtro = conjuntoOtro ?: "",
-        elementosMarcados = marcas.orEmpty().map { MarcaElemento(it.conjuntoId, it.elementoId) }.toSet(),
-        detallesElemento = marcas.orEmpty().mapNotNull { m -> m.detalle?.let { MarcaElemento(m.conjuntoId, m.elementoId) to it } }.toMap(),
+        elementosMarcados = marcas.orEmpty().map { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) }.toSet(),
+        detallesElemento = marcas.orEmpty().mapNotNull { m -> m.detalle?.let { MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId) to it } }.toMap(),
         otrosElementosActivos = otros.orEmpty().map { it.conjuntoId }.toSet(),
         otrosElementos = otros.orEmpty().associate { it.conjuntoId to it.texto },
-        elementosSinConjunto = sinConjunto.orEmpty()
+        elementosSinConjunto = sinConjunto.orEmpty(),
+        equiposElegidos = equipos.orEmpty().associate { it.conjuntoId to it.equipoIds.toSet() },
+        cambioRepuestos = cambioRepuestos,
+        repuestosElegidos = repuestos.orEmpty().associate {
+            MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) to
+                EleccionRepuesto(it.repuestoId, it.completo, it.otro, it.cantidad.coerceIn(1, CANTIDAD_MAXIMA))
+        },
+        horasEscritas = horas.orEmpty().associate { it.equipoId to it.texto },
+        horasConfirmadas = horas.orEmpty().filter { it.confirmada }.map { it.equipoId }.toSet()
     )
 
     fun aJson(): String = gson.toJson(this)
@@ -105,9 +132,15 @@ internal data class BorradorCaptura(
             disciplina = s.disciplinaSeleccionada,
             conjuntos = s.conjuntosSeleccionados.toList(),
             conjuntoOtro = s.conjuntoOtro.takeIf { s.conjuntoOtroActivo },
-            marcas = s.elementosMarcados.map { ElementoMarcado(it.conjuntoId, it.elementoId, s.detallesElemento[it]) },
+            marcas = s.elementosMarcados.map { ElementoMarcado(it.conjuntoId, it.elementoId, s.detallesElemento[it], it.equipoId) },
             otros = s.otrosElementosActivos.map { ElementoOtro(it, s.otrosElementos[it] ?: "") },
-            sinConjunto = s.elementosSinConjunto
+            sinConjunto = s.elementosSinConjunto,
+            equipos = s.equiposElegidos.map { (c, ids) -> EquiposElegidos(c, ids.toList()) },
+            cambioRepuestos = s.cambioRepuestos,
+            repuestos = s.repuestosElegidos.map { (m, el) ->
+                RepuestoBorrador(m.conjuntoId, m.elementoId, m.equipoId, el.repuestoId, el.completo, el.otro, el.cantidad)
+            },
+            horas = s.horasEscritas.map { (id, texto) -> HorasBorrador(id, texto, id in s.horasConfirmadas) }
         )
 
         fun desdeJson(json: String?): BorradorCaptura? =

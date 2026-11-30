@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 
 /**
@@ -14,5 +15,7 @@ data class ConjuntoElementoCacheEntity(
     val nombre: String,
     /** Al marcarlo el operario escribe cómo se encuentra (ej. "Estado físico"). */
     val pideDetalle: Boolean,
-    val orden: Int
+    val orden: Int,
+    /** Repuestos de este elemento en este conjunto, en JSON ("" = ninguno o caché anterior a Room 59). */
+    @ColumnInfo(defaultValue = "") val repuestosJson: String = ""
 )
