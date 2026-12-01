@@ -73,7 +73,10 @@ data class ItemRef(
     val detalle: String? = null,
     /** Equipo donde se trabajó (Motor 3); null en visitas viejas o conjuntos sin equipos. */
     val equipoId: Long? = null,
-    val equipoNombre: String? = null
+    val equipoNombre: String? = null,
+    /** Aquí se encontró el problema de la visita (V57). */
+    val conHallazgo: Boolean = false,
+    val hallazgoDetalle: String? = null
 )
 
 data class EvidenciaDetalle(

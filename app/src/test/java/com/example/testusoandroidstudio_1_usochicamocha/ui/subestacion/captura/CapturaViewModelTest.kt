@@ -534,6 +534,10 @@ class CapturaViewModelTest {
         assertFalse(viewModel.esPasoValido(3))
 
         viewModel.onResultadoChange("CONFORME")
+        assertFalse("Conforme también pide foto", viewModel.esPasoValido(3))
+
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
         assertTrue(viewModel.esPasoValido(3))
     }
 
@@ -555,7 +559,14 @@ class CapturaViewModelTest {
         viewModel.onSiguiente()
         assertEquals(3, viewModel.uiState.value.currentStep)
 
-        // CONFORME no exige foto — el 3er "Siguiente" guarda en vez de avanzar a un paso 4 que no existe.
+        // Aunque quede Conforme, sin foto no guarda.
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.saveCompleted)
+
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
+        // El 3er "Siguiente" guarda en vez de avanzar a un paso 4 que no existe.
         viewModel.onSiguiente()
         advanceUntilIdle()
 
@@ -580,6 +591,8 @@ class CapturaViewModelTest {
         viewModel.onResultadoChange("CONFORME")
         viewModel.onObservacionesChange("Se reparó la puerta")
         viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
         viewModel.onSiguiente()
         advanceUntilIdle()
 
@@ -653,12 +666,16 @@ class CapturaViewModelTest {
     }
 
     @Test
-    fun `paso 4 sin edicion exige foto solo si el resultado no es conforme`() = runTest {
+    fun `paso 4 sin edicion exige foto siempre, tambien si queda conforme`() = runTest {
         createViewModel()
         viewModel.onResultadoChange("CON_HALLAZGOS")
         assertFalse(viewModel.esPasoValido(4))
 
         viewModel.onResultadoChange("CONFORME")
+        assertFalse(viewModel.esPasoValido(4))
+
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
         assertTrue(viewModel.esPasoValido(4))
     }
 
@@ -850,6 +867,8 @@ class CapturaViewModelTest {
         viewModel.onResultadoChange("CONFORME")
         viewModel.onObservacionesChange("Todo en orden")
         viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
         viewModel.onSiguiente()
         advanceUntilIdle()
         assertEquals(EstadoEnvio.EN_EQUIPO, viewModel.uiState.value.estadoEnvio)
@@ -921,6 +940,8 @@ class CapturaViewModelTest {
         advanceUntilIdle()
         assertTrue(handle.contains("borrador_captura"))
 
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
         viewModel.onSiguiente()
         advanceUntilIdle()
 
@@ -1191,6 +1212,8 @@ class CapturaViewModelTest {
         viewModel.onResultadoChange("CONFORME")
         viewModel.onObservacionesChange("Sin novedades")
         viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
         viewModel.onSiguiente()
         advanceUntilIdle()
 
@@ -1328,7 +1351,7 @@ class CapturaViewModelTest {
         variosEquipos = true, llevaHoras = true,
         elementos = listOf(
             ElementoDeConjunto(311L, "Borneras de potencia", repuestos = listOf(terminal)),
-            ElementoDeConjunto(312L, "Cableado y conexiones")
+            ElementoDeConjunto(312L, "Cableado y conexiones", vidaCompletoMeses = 24)
         )
     )
     private val motor1 = com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo(
@@ -1421,7 +1444,7 @@ class CapturaViewModelTest {
         assertEquals("Con Sí se abre la primera parte", parte, viewModel.uiState.value.parteAbierta)
         assertFalse("Con Sí hay que tocar la parte del repuesto", viewModel.esPasoValido(4))
         viewModel.onRepuestoElegido(parte, terminal.id)
-        viewModel.onCantidadRepuesto(parte, 1)
+        viewModel.onCantidadRepuesto(parte, "r${terminal.id}", 1)
         assertEquals(listOf(motor3), viewModel.uiState.value.equiposConHoras.filter { it.id == motor3.id })
         viewModel.onHorasChange(motor3.id, "1.240 h")
         assertTrue(viewModel.esPasoValido(4))
@@ -1436,6 +1459,8 @@ class CapturaViewModelTest {
         viewModel.onResultadoChange("CONFORME")
         viewModel.onObservacionesChange("Se cambia terminal")
         viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
         viewModel.onSiguiente()
         advanceUntilIdle()
 
@@ -1482,7 +1507,120 @@ class CapturaViewModelTest {
     }
 
     @Test
-    fun `unas horas menores que la vez pasada piden confirmar`() = runTest {
+    fun `con hallazgo y varios elementos hay que decir donde esta el problema y solo ese va marcado`() = runTest {
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motores.id)
+        viewModel.onEquipoToggle(motores.id, motor1.id)
+        viewModel.onEquipoToggle(motores.id, motor3.id)
+        viewModel.onElementoToggle(motores.id, 312L, motor1.id)
+        viewModel.onElementoToggle(motores.id, 311L, motor3.id)
+        val problema = MarcaElemento(motores.id, 311L, motor3.id)
+
+        viewModel.onResultadoChange("CON_HALLAZGOS")
+        viewModel.onObservacionesChange("Recalentamiento en bornes")
+        assertTrue(viewModel.uiState.value.faltaDondeProblema)
+        assertFalse("Con dos elementos hay que señalar dónde", viewModel.esPasoValido(viewModel.uiState.value.pasos.indexOf(PASO_RESULTADO) + 1))
+
+        viewModel.onProblemaToggle(problema)
+        viewModel.onProblemaDetalle(problema, "  Borne T2 recalentado ")
+        assertTrue(viewModel.esPasoValido(viewModel.uiState.value.pasos.indexOf(PASO_RESULTADO) + 1))
+        val enviados = viewModel.uiState.value.elementosAEnviar
+        assertEquals(listOf(false, true), enviados.map { it.conHallazgo })
+        assertEquals("Borne T2 recalentado", enviados.single { it.conHallazgo }.hallazgoDetalle)
+        assertNull(enviados.single { !it.conHallazgo }.hallazgoDetalle)
+        assertEquals("Motor eléctrico 3 › Borneras de potencia: Borne T2 recalentado", resumenProblema(viewModel.uiState.value))
+
+        // Si al final es Conforme, no se manda ningún problema.
+        viewModel.onResultadoChange("CONFORME")
+        assertTrue(viewModel.uiState.value.elementosAEnviar.none { it.conHallazgo || it.hallazgoDetalle != null })
+        assertNull(resumenProblema(viewModel.uiState.value))
+    }
+
+    @Test
+    fun `con un solo elemento marcado el problema queda ahi sin preguntar`() = runTest {
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motores.id)
+        viewModel.onEquipoToggle(motores.id, motor3.id)
+        viewModel.onElementoToggle(motores.id, 311L, motor3.id)
+        viewModel.onResultadoChange("REQUIERE_INTERVENCION")
+        assertFalse(viewModel.uiState.value.faltaDondeProblema)
+        assertTrue(viewModel.uiState.value.elementosAEnviar.single().conHallazgo)
+    }
+
+    @Test
+    fun `el problema se guarda en el borrador y se recupera`() {
+        val problema = MarcaElemento(motores.id, 311L, motor3.id)
+        val estado = CapturaUiState(elementosMarcados = setOf(problema, MarcaElemento(motores.id, 312L, motor1.id)),
+            problemas = setOf(problema), detallesProblema = mapOf(problema to "Borne T2"))
+        val recuperado = BorradorCaptura.desdeJson(BorradorCaptura.de(estado).aJson())?.aplicarA(CapturaUiState())
+        assertEquals(setOf(problema), recuperado?.problemas)
+        assertEquals(mapOf(problema to "Borne T2"), recuperado?.detallesProblema)
+    }
+
+    @Test
+    fun `en una parte se marcan varias opciones, cada una con su cantidad, y tocar otra vez la quita`() = runTest {
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motores.id)
+        viewModel.onEquipoToggle(motores.id, motor3.id)
+        viewModel.onElementoToggle(motores.id, 311L, motor3.id)
+        viewModel.onSiguiente()
+        viewModel.onCambioRepuestos(true)
+        val parte = MarcaElemento(motores.id, 311L, motor3.id)
+
+        // «Se cambió completo» (3), el terminal del catálogo (2) y un «Otro» (1): las tres a la vez.
+        viewModel.onElementoCompleto(parte)
+        viewModel.onCantidadRepuesto(parte, CLAVE_COMPLETO, 1)
+        viewModel.onCantidadRepuesto(parte, CLAVE_COMPLETO, 1)
+        viewModel.onRepuestoElegido(parte, terminal.id)
+        viewModel.onCantidadRepuesto(parte, "r${terminal.id}", 1)
+        viewModel.onRepuestoOtro(parte)
+        assertFalse("«Otro» sin escribir no deja seguir", viewModel.esPasoValido(4))
+        viewModel.onRepuestoOtroTexto(parte, "Bornera auxiliar")
+        assertTrue(viewModel.esPasoValido(4))
+
+        val enviados = viewModel.uiState.value.repuestosAEnviar
+        assertEquals(3, enviados.size)
+        assertEquals(3, enviados.single { it.elementoCompleto }.cantidad)
+        assertEquals(2, enviados.single { it.repuestoId == terminal.id }.cantidad)
+        assertEquals(1, enviados.single { it.repuestoOtro == "Bornera auxiliar" }.cantidad)
+        assertTrue("Las tres en la misma parte y equipo", enviados.all { it.elementoId == 311L && it.equipoId == motor3.id })
+        assertEquals(
+            "Se cambió completo · 3 unidades · Terminal de ojo 4/0 · 2 unidades · Bornera auxiliar · 1 unidad",
+            resumenParte(viewModel.uiState.value.partesMarcadas.single(), viewModel.uiState.value.repuestosElegidos[parte].orEmpty())
+        )
+
+        // Tocar otra vez el terminal lo quita; las otras dos quedan con su cantidad.
+        viewModel.onRepuestoElegido(parte, terminal.id)
+        val quedan = viewModel.uiState.value.repuestosAEnviar
+        assertEquals(listOf(true, false), quedan.map { it.elementoCompleto })
+        assertEquals(listOf(3, 1), quedan.map { it.cantidad })
+
+        // Quitar todas deja la parte sin nada.
+        viewModel.onElementoCompleto(parte)
+        viewModel.onRepuestoOtro(parte)
+        assertTrue(viewModel.uiState.value.repuestosElegidos.isEmpty())
+    }
+
+    @Test
+    fun `el borrador guarda varias opciones de la misma parte y las recupera`() {
+        val parte = MarcaElemento(motores.id, 311L, motor3.id)
+        val estado = CapturaUiState(repuestosElegidos = mapOf(parte to listOf(
+            EleccionRepuesto(completo = true, cantidad = 3), EleccionRepuesto(repuestoId = terminal.id, cantidad = 2))))
+        val recuperado = BorradorCaptura.desdeJson(BorradorCaptura.de(estado).aJson())?.aplicarA(CapturaUiState())
+        assertEquals(estado.repuestosElegidos, recuperado?.repuestosElegidos)
+    }
+
+    @Test
+    fun `unas horas menores que la vez pasada no se aceptan y unas muy altas piden confirmar`() = runTest {
         conHojaDeVida()
         createViewModel()
         advanceUntilIdle()
@@ -1493,12 +1631,23 @@ class CapturaViewModelTest {
         viewModel.onCambioRepuestos(false)
 
         viewModel.onHorasChange(motor3.id, "1000")
+        assertEquals(listOf(motor3), viewModel.uiState.value.horasMenoresQueAntes)
+        assertTrue("Menores no se confirman", viewModel.uiState.value.horasPorConfirmar.isEmpty())
+        viewModel.onHorasConfirmadas(motor3.id)
+        assertFalse("Ni confirmándolas", viewModel.esPasoValido(4))
+
+        // Vacías sí deja seguir: las horas son opcionales.
+        viewModel.onHorasChange(motor3.id, "")
+        assertTrue(viewModel.esPasoValido(4))
+
+        // Muy altas para los días que pasaron: se pueden confirmar.
+        viewModel.onHorasChange(motor3.id, "${1200 + 31 * 24}")
         assertFalse(viewModel.esPasoValido(4))
         assertEquals(listOf(motor3), viewModel.uiState.value.horasPorConfirmar)
         viewModel.onHorasConfirmadas(motor3.id)
         assertTrue(viewModel.esPasoValido(4))
         // Si las cambia, hay que volver a confirmar.
-        viewModel.onHorasChange(motor3.id, "900")
+        viewModel.onHorasChange(motor3.id, "${1200 + 40 * 24}")
         assertFalse(viewModel.esPasoValido(4))
     }
 
@@ -1531,7 +1680,7 @@ class CapturaViewModelTest {
         val s = viewModel.uiState.value
         assertEquals(mapOf(motores.id to setOf(motor3.id)), s.equiposElegidos)
         assertEquals(true, s.cambioRepuestos)
-        assertEquals(terminal.id, s.repuestosElegidos[MarcaElemento(motores.id, 311L, motor3.id)]?.repuestoId)
+        assertEquals(listOf(terminal.id), s.repuestosElegidos[MarcaElemento(motores.id, 311L, motor3.id)]?.map { it.repuestoId })
 
         viewModel.onMotivoEdicionChange("Se corrige la cantidad de terminales")
         repeat(s.nSteps) { viewModel.onSiguiente() }
@@ -1553,6 +1702,28 @@ class CapturaViewModelTest {
     }
 
     @Test
+    fun `se cambio completo toma la vida util del elemento para el proximo cambio`() = runTest {
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motores.id)
+        viewModel.onEquipoToggle(motores.id, motor3.id)
+        viewModel.onElementoToggle(motores.id, 312L, motor3.id)
+        viewModel.onSiguiente()
+        viewModel.onCambioRepuestos(true)
+        val parte = MarcaElemento(motores.id, 312L, motor3.id)
+        viewModel.onElementoCompleto(parte)
+
+        val s = viewModel.uiState.value
+        val proximo = java.time.LocalDate.parse(s.fecha).plusMonths(24).toString()
+        assertEquals(proximo, s.repuestosAEnviar.single().proximoCambioFecha)
+        val p = s.partesMarcadas.single()
+        val eleccion = s.repuestosElegidos[parte]!!.single()
+        assertTrue(textoProximoCambio(eleccion, p.repuestoDe(eleccion), s.fecha, null).startsWith("Próximo cambio: en 2 años"))
+    }
+
+    @Test
     fun `cantidades y avisos de horas`() {
         assertEquals("1 unidad", cantidadTexto(1, "unidad"))
         assertEquals("2 unidades", cantidadTexto(2, "unidad"))
@@ -1561,6 +1732,9 @@ class CapturaViewModelTest {
         assertNull("Sin lectura anterior no hay con qué comparar", avisoHoras(5, motor1, hoy.toString()))
         assertNull(avisoHoras(1250, motor3, hoy.toString()))
         assertTrue(avisoHoras(1100, motor3, hoy.toString())!!.startsWith("Es menos que la vez pasada (1.200)"))
+        assertTrue(horasMenores(1199, motor3))
+        assertFalse(horasMenores(1200, motor3))
+        assertFalse("Sin lectura anterior", horasMenores(5, motor1))
         assertTrue("Más de 24 horas por día", avisoHoras(1200 + 31 * 24, motor3, hoy.toString())!!.contains("solo pasaron 30 días"))
     }
 

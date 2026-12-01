@@ -255,7 +255,7 @@ fun CapturaScreen(
                             uiState.cambioRepuestos == null -> "Responde Sí o No"
                             uiState.cambioRepuestos == true && uiState.repuestoOtroSinTexto -> "Escribe qué repuesto pusiste"
                             uiState.cambioRepuestos == true && uiState.repuestosAEnviar.isEmpty() -> "Toca la parte del repuesto"
-                            uiState.horasPorConfirmar.isNotEmpty() -> "Revisa las horas"
+                            uiState.horasMenoresQueAntes.isNotEmpty() || uiState.horasPorConfirmar.isNotEmpty() -> "Revisa las horas"
                             else -> "Continuar"
                         }
                         uiState.currentStep < uiState.nSteps -> "Continuar"
@@ -1040,6 +1040,8 @@ private fun PasoResultado(uiState: CapturaUiState, viewModel: CapturaViewModel) 
                 }
             }
         }
+        // Con hallazgo: dónde está el problema, sobre lo que marcó en «¿Qué se intervino?».
+        item { DondeProblema(uiState, viewModel) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1224,6 +1226,7 @@ private fun PasoEvidencia(
                         resumenHoras(uiState)?.let { add("Horas" to it) }
                     }
                     add("Resultado" to (L_RES[uiState.resultado] ?: uiState.resultado))
+                    resumenProblema(uiState)?.let { add("Dónde está el problema" to it) }
                     add("Observaciones" to uiState.observaciones.ifBlank { "Sin observaciones" })
                     if (!uiState.esEdicion) add("Fotografías" to "${uiState.fotos.size} adjunta(s)")
                     if (uiState.esEdicion) add("Motivo edición" to uiState.motivoEdicion)

@@ -66,7 +66,10 @@ data class ItemRefDto(
     @SerializedName("detalle") val detalle: String? = null,
     /** Solo elementos (backend V55): equipo donde se trabajó. */
     @SerializedName("equipoId") val equipoId: Long? = null,
-    @SerializedName("equipoNombre") val equipoNombre: String? = null
+    @SerializedName("equipoNombre") val equipoNombre: String? = null,
+    /** Solo elementos (backend V57): aquí se encontró el problema de la visita. */
+    @SerializedName("conHallazgo") val conHallazgo: Boolean? = null,
+    @SerializedName("hallazgoDetalle") val hallazgoDetalle: String? = null
 )
 
 /** Espejo de RepuestoVisitaResponse. */
@@ -177,7 +180,9 @@ fun EjecucionResponseDto.toDomain(): EjecucionDetalle {
         ediciones = ediciones.map { EdicionDetalle(it.usuario, it.motivo, it.editadoEn) },
         deOrden = orden != null,
         conjuntos = conjuntos.orEmpty().map { ItemRef(it.id, it.nombre) },
-        elementos = elementos.orEmpty().map { ItemRef(it.id, it.nombre, it.conjuntoId, it.detalle, it.equipoId, it.equipoNombre) },
+        elementos = elementos.orEmpty().map {
+            ItemRef(it.id, it.nombre, it.conjuntoId, it.detalle, it.equipoId, it.equipoNombre, it.conHallazgo == true, it.hallazgoDetalle)
+        },
         conjuntoOtro = conjuntoOtro,
         elementoOtro = elementoOtro,
         repuestos = repuestos.orEmpty().map { r ->

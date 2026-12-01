@@ -90,15 +90,18 @@ internal data class BorradorCaptura(
         conjuntoOtro = conjuntoOtro ?: "",
         elementosMarcados = marcas.orEmpty().map { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) }.toSet(),
         detallesElemento = marcas.orEmpty().mapNotNull { m -> m.detalle?.let { MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId) to it } }.toMap(),
+        problemas = marcas.orEmpty().filter { it.conHallazgo }.map { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) }.toSet(),
+        detallesProblema = marcas.orEmpty().mapNotNull { m -> m.hallazgoDetalle?.let { MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId) to it } }.toMap(),
         otrosElementosActivos = otros.orEmpty().map { it.conjuntoId }.toSet(),
         otrosElementos = otros.orEmpty().associate { it.conjuntoId to it.texto },
         elementosSinConjunto = sinConjunto.orEmpty(),
         equiposElegidos = equipos.orEmpty().associate { it.conjuntoId to it.equipoIds.toSet() },
         cambioRepuestos = cambioRepuestos,
-        repuestosElegidos = repuestos.orEmpty().associate {
-            MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) to
-                EleccionRepuesto(it.repuestoId, it.completo, it.otro, it.cantidad.coerceIn(1, CANTIDAD_MAXIMA))
-        },
+        // Una fila por opción marcada: una parte puede tener varias.
+        repuestosElegidos = repuestos.orEmpty().groupBy(
+            { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) },
+            { EleccionRepuesto(it.repuestoId, it.completo, it.otro, it.cantidad.coerceIn(1, CANTIDAD_MAXIMA)) }
+        ).mapValues { (_, l) -> l.distinctBy { it.clave } },
         horasEscritas = horas.orEmpty().associate { it.equipoId to it.texto },
         horasConfirmadas = horas.orEmpty().filter { it.confirmada }.map { it.equipoId }.toSet()
     )
@@ -132,13 +135,16 @@ internal data class BorradorCaptura(
             disciplina = s.disciplinaSeleccionada,
             conjuntos = s.conjuntosSeleccionados.toList(),
             conjuntoOtro = s.conjuntoOtro.takeIf { s.conjuntoOtroActivo },
-            marcas = s.elementosMarcados.map { ElementoMarcado(it.conjuntoId, it.elementoId, s.detallesElemento[it], it.equipoId) },
+            marcas = s.elementosMarcados.map {
+                ElementoMarcado(it.conjuntoId, it.elementoId, s.detallesElemento[it], it.equipoId,
+                    conHallazgo = it in s.problemas, hallazgoDetalle = s.detallesProblema[it])
+            },
             otros = s.otrosElementosActivos.map { ElementoOtro(it, s.otrosElementos[it] ?: "") },
             sinConjunto = s.elementosSinConjunto,
             equipos = s.equiposElegidos.map { (c, ids) -> EquiposElegidos(c, ids.toList()) },
             cambioRepuestos = s.cambioRepuestos,
-            repuestos = s.repuestosElegidos.map { (m, el) ->
-                RepuestoBorrador(m.conjuntoId, m.elementoId, m.equipoId, el.repuestoId, el.completo, el.otro, el.cantidad)
+            repuestos = s.repuestosElegidos.flatMap { (m, opciones) ->
+                opciones.map { el -> RepuestoBorrador(m.conjuntoId, m.elementoId, m.equipoId, el.repuestoId, el.completo, el.otro, el.cantidad) }
             },
             horas = s.horasEscritas.map { (id, texto) -> HorasBorrador(id, texto, id in s.horasConfirmadas) }
         )

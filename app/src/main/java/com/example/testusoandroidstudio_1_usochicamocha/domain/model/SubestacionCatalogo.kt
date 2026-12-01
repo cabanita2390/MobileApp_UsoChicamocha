@@ -47,7 +47,10 @@ data class ElementoDeConjunto(
     val id: Long,
     val nombre: String,
     val pideDetalle: Boolean = false,
-    val repuestos: List<RepuestoCatalogo> = emptyList()
+    val repuestos: List<RepuestoCatalogo> = emptyList(),
+    /** Cada cuánto se cambia el elemento entero («Se cambió completo»); null si no aplica. */
+    val vidaCompletoMeses: Int? = null,
+    val vidaCompletoHoras: Int? = null
 )
 
 /** Un repuesto de un elemento, con cada cuánto se cambia (en meses o en horas, o ninguno). */
@@ -86,7 +89,11 @@ data class ElementoMarcado(
     val conjuntoId: Long,
     val elementoId: Long,
     val detalle: String? = null,
-    val equipoId: Long? = null
+    val equipoId: Long? = null,
+    /** Visita con hallazgo: aquí se encontró el problema (backend V57). */
+    val conHallazgo: Boolean = false,
+    /** Lo que el operario le encontró (opcional). */
+    val hallazgoDetalle: String? = null
 )
 
 /**

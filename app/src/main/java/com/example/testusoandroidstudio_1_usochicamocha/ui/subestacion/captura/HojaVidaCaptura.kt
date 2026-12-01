@@ -27,8 +27,10 @@ data class GrupoElementos(
 )
 
 /**
- * Lo elegido en una parte del paso «Repuestos». Va uno de tres: [repuestoId] (botón del catálogo),
- * [completo] («Se cambió completo») u «Otro» ([otro] distinto de null, con lo que escribió).
+ * Una opción marcada en una parte del paso «Repuestos». Es una de tres: [repuestoId] (botón del
+ * catálogo), [completo] («Se cambió completo») u «Otro» ([otro] distinto de null, con lo que escribió).
+ * Una parte puede tener varias a la vez (p. ej. «Se cambió completo» y un «Otro»), cada una con su
+ * cantidad; nunca dos iguales (ver [clave]).
  */
 data class EleccionRepuesto(
     val repuestoId: Long? = null,
@@ -43,15 +45,33 @@ data class EleccionRepuesto(
 
     /** Elegido y completo: con «Otro» hay que escribir qué repuesto. */
     val lista: Boolean get() = repuestoId != null || completo || !otro.isNullOrBlank()
+
+    /** Qué opción es: «r12» (repuesto del catálogo), [CLAVE_COMPLETO] u [CLAVE_OTRO]. */
+    val clave: String get() = when {
+        repuestoId != null -> "r$repuestoId"
+        completo -> CLAVE_COMPLETO
+        else -> CLAVE_OTRO
+    }
 }
 
-/** Una parte marcada que se muestra en el paso «Repuestos», con el nombre de su elemento. */
+internal const val CLAVE_COMPLETO = "completo"
+internal const val CLAVE_OTRO = "otro"
+
+/**
+ * Una parte marcada que se muestra en el paso «Repuestos», con el nombre de su elemento.
+ * [completo]: «Se cambió completo» como repuesto (el elemento mismo, con su vida útil de Configuración).
+ */
 data class ParteMarcada(
     val marca: MarcaElemento,
     val grupo: GrupoElementos,
     val elementoNombre: String,
-    val repuestos: List<RepuestoCatalogo>
-)
+    val repuestos: List<RepuestoCatalogo>,
+    val completo: RepuestoCatalogo = RepuestoCatalogo(0, elementoNombre)
+) {
+    /** Lo elegido como repuesto del catálogo (unidad y vida útil): el botón, o el elemento si fue «completo». */
+    fun repuestoDe(eleccion: EleccionRepuesto): RepuestoCatalogo? =
+        eleccion.repuestoId?.let { id -> repuestos.firstOrNull { it.id == id } } ?: completo.takeIf { eleccion.completo }
+}
 
 /** Cuántos repuestos caben como máximo en «¿Cuántos?». */
 internal const val CANTIDAD_MAXIMA = 999
@@ -120,17 +140,24 @@ internal fun textoProximoCambio(eleccion: EleccionRepuesto?, repuesto: RepuestoC
         "Próximo cambio: cuando el horómetro marque ${miles(horasLeidas + repuesto.vidaUtilHoras)} horas (cada ${miles(repuesto.vidaUtilHoras)})."
     repuesto?.vidaUtilHoras != null ->
         "Próximo cambio: cada ${miles(repuesto.vidaUtilHoras)} horas de funcionamiento. Escribe abajo las horas del horómetro."
+    eleccion.esOtro && eleccion.otro.isNullOrBlank() -> "Escribe arriba qué repuesto pusiste."
+    eleccion.esOtro -> "Listo. El supervisor lo revisa y le pone cada cuánto se cambia."
     else -> "Listo. Este repuesto no tiene fecha de cambio."
 }
 
 /**
- * Aviso de unas horas que no cuadran con la lectura anterior: menores (el horómetro no se devuelve) o
- * más de las que caben en los días que pasaron (24 por día). null si se ven bien o no hay con qué comparar.
+ * Aviso de unas horas que no cuadran con la lectura anterior: menores (el horómetro no se devuelve; en una
+ * visita nueva no se aceptan, ver [horasMenores]) o más de las que caben en los días que pasaron (24 por día;
+ * se puede confirmar, porque entre visitas puede pasar mucho tiempo). null si se ven bien o no hay con qué comparar.
  */
+/** Menos horas que la última lectura del equipo: en una visita nueva no se aceptan (decisión 01/12/2026). */
+internal fun horasMenores(horas: Int, equipo: EquipoCatalogo): Boolean =
+    equipo.ultimaLecturaHoras?.let { horas < it } ?: false
+
 internal fun avisoHoras(horas: Int, equipo: EquipoCatalogo, fechaVisita: String): String? {
     val anterior = equipo.ultimaLecturaHoras ?: return null
     if (horas < anterior) {
-        return "Es menos que la vez pasada (${miles(anterior)}). El horómetro no se devuelve. ¿Seguro?"
+        return "Es menos que la vez pasada (${miles(anterior)}). El horómetro no se devuelve."
     }
     val desde = equipo.ultimaLecturaFecha?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
     val hasta = runCatching { LocalDate.parse(fechaVisita) }.getOrNull()

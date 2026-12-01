@@ -40,7 +40,10 @@ data class ElementoMarcadoDto(
     @SerializedName("elementoId") val elementoId: Long,
     @SerializedName("detalle") val detalle: String? = null,
     /** Equipo donde se trabajó (Motor 3); null = el servidor lo resuelve o queda en el conjunto. */
-    @SerializedName("equipoId") val equipoId: Long? = null
+    @SerializedName("equipoId") val equipoId: Long? = null,
+    /** Con hallazgo: aquí está el problema (V57); null = no (y en servidores anteriores se ignora). */
+    @SerializedName("conHallazgo") val conHallazgo: Boolean? = null,
+    @SerializedName("hallazgoDetalle") val hallazgoDetalle: String? = null
 )
 
 /** Espejo de RepuestoVisitaRequest: va repuestoId, elementoCompleto o repuestoOtro. */
@@ -67,7 +70,10 @@ data class ElementoOtroDto(
 )
 
 fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcado.toDto() =
-    ElementoMarcadoDto(conjuntoId = conjuntoId, elementoId = elementoId, detalle = detalle, equipoId = equipoId)
+    ElementoMarcadoDto(
+        conjuntoId = conjuntoId, elementoId = elementoId, detalle = detalle, equipoId = equipoId,
+        conHallazgo = conHallazgo.takeIf { it }, hallazgoDetalle = hallazgoDetalle.takeIf { conHallazgo }
+    )
 
 fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoOtro.toDto() =
     ElementoOtroDto(conjuntoId = conjuntoId, texto = texto)

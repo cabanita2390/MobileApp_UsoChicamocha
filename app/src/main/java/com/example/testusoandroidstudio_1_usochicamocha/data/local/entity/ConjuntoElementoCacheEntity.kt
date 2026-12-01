@@ -17,5 +17,8 @@ data class ConjuntoElementoCacheEntity(
     val pideDetalle: Boolean,
     val orden: Int,
     /** Repuestos de este elemento en este conjunto, en JSON ("" = ninguno o caché anterior a Room 59). */
-    @ColumnInfo(defaultValue = "") val repuestosJson: String = ""
+    @ColumnInfo(defaultValue = "") val repuestosJson: String = "",
+    /** Cada cuánto se cambia el elemento entero («Se cambió completo», backend V58; Room 60); null si no aplica. */
+    val vidaCompletoMeses: Int? = null,
+    val vidaCompletoHoras: Int? = null
 )

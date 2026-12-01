@@ -23,7 +23,10 @@ data class ElementoDeConjuntoDto(
     @SerializedName("nombre") val nombre: String,
     @SerializedName("pideDetalle") val pideDetalle: Boolean? = null,
     /** Backend V55: los repuestos de este elemento en este conjunto. */
-    @SerializedName("repuestos") val repuestos: List<RepuestoDto>? = null
+    @SerializedName("repuestos") val repuestos: List<RepuestoDto>? = null,
+    /** Backend V58: cada cuánto se cambia el elemento entero («Se cambió completo»); null si no aplica. */
+    @SerializedName("vidaUtilMeses") val vidaUtilMeses: Int? = null,
+    @SerializedName("vidaUtilHoras") val vidaUtilHoras: Int? = null
 )
 
 /** Espejo de RepuestoResponse: un botón del paso «Repuestos». */
@@ -56,7 +59,8 @@ fun ItemCatalogoDto.elementosCache() = elementos.orEmpty().mapIndexed { i, e ->
     val repuestos = e.repuestosCatalogo()
     com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ConjuntoElementoCacheEntity(
         conjuntoId = id, elementoId = e.id, nombre = e.nombre, pideDetalle = e.pideDetalle == true, orden = i,
-        repuestosJson = if (repuestos.isEmpty()) "" else gsonRepuestos.toJson(repuestos)
+        repuestosJson = if (repuestos.isEmpty()) "" else gsonRepuestos.toJson(repuestos),
+        vidaCompletoMeses = e.vidaUtilMeses, vidaCompletoHoras = e.vidaUtilHoras
     )
 }
 

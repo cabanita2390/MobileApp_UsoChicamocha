@@ -292,7 +292,8 @@ class SubestacionRepositoryImpl @Inject constructor(
                 else base.copy(elementos = porConjunto[item.id].orEmpty().sortedBy { it.orden }.map {
                     com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto(
                         it.elementoId, it.nombre, it.pideDetalle,
-                        com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.repuestosDeCache(it.repuestosJson)
+                        com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.repuestosDeCache(it.repuestosJson),
+                        vidaCompletoMeses = it.vidaCompletoMeses, vidaCompletoHoras = it.vidaCompletoHoras
                     )
                 })
             }

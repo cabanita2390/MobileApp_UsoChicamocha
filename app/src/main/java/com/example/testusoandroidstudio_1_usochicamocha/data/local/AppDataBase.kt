@@ -81,7 +81,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ConjuntoElementoCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class
     ],
-    version = 59,
+    version = 60,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1013,6 +1013,14 @@ abstract class AppDatabase : RoomDatabase() {
                 database.execSQL("ALTER TABLE `mant_disciplina_cache` ADD COLUMN `usaRepuestos` INTEGER NOT NULL DEFAULT 0")
                 database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `repuestosJson` TEXT NOT NULL DEFAULT ''")
                 database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `lecturasHorasJson` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** Vida útil de «Se cambió completo» (backend V58): se llena con la próxima descarga del catálogo. */
+        val MIGRATION_59_60 = object : Migration(59, 60) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `vidaCompletoMeses` INTEGER")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `vidaCompletoHoras` INTEGER")
             }
         }
 

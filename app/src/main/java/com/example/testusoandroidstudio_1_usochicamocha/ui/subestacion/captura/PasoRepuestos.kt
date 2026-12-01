@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -39,7 +41,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.Sub
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionShapes
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionType
 
-/** Lo elegido en una parte, en una línea («Terminal de ojo 4/0 · 2 unidades»). */
+/** Una opción marcada, en una línea («Terminal de ojo 4/0 · 2 unidades»). */
 internal fun resumenEleccion(parte: ParteMarcada, eleccion: EleccionRepuesto?): String? {
     if (eleccion == null || !eleccion.elegido) return null
     val nombre = when {
@@ -47,10 +49,16 @@ internal fun resumenEleccion(parte: ParteMarcada, eleccion: EleccionRepuesto?): 
         eleccion.esOtro -> eleccion.otro?.trim()?.ifEmpty { "Otro: falta escribirlo" } ?: "Otro"
         else -> parte.repuestos.firstOrNull { it.id == eleccion.repuestoId }?.nombre ?: eleccion.nombreConocido ?: "Repuesto"
     }
-    val unidad = parte.repuestos.firstOrNull { it.id == eleccion.repuestoId }?.unidad
-        ?: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo.UNIDAD_POR_DEFECTO
-    return "$nombre · ${cantidadTexto(eleccion.cantidad, unidad)}"
+    return "$nombre · ${cantidadTexto(eleccion.cantidad, unidadDe(parte, eleccion))}"
 }
+
+/** Lo marcado en una parte, en una línea («Se cambió completo · 3 unidades · Fusible NH · 1 unidad»); null si nada. */
+internal fun resumenParte(parte: ParteMarcada, opciones: List<EleccionRepuesto>): String? =
+    opciones.mapNotNull { resumenEleccion(parte, it) }.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+
+private fun unidadDe(parte: ParteMarcada, eleccion: EleccionRepuesto) =
+    parte.repuestos.firstOrNull { it.id == eleccion.repuestoId }?.unidad
+        ?: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo.UNIDAD_POR_DEFECTO
 
 /** Para el resumen del registro: «Motor eléctrico 3 › Borneras de potencia: Terminal de ojo 4/0 · 1 unidad». */
 internal fun resumenRepuestos(s: CapturaUiState): String {
@@ -147,10 +155,11 @@ internal fun PasoRepuestos(uiState: CapturaUiState, viewModel: CapturaViewModel)
 @Composable
 private fun TarjetaParte(uiState: CapturaUiState, viewModel: CapturaViewModel, parte: ParteMarcada) {
     val marca = parte.marca
-    val eleccion = uiState.repuestosElegidos[marca]
+    val opciones = uiState.repuestosElegidos[marca].orEmpty()
     val abierta = uiState.parteAbierta == marca
-    val tiene = eleccion?.elegido == true
+    val tiene = opciones.any { it.elegido }
     val forma = RoundedCornerShape(16.dp)
+    fun marcada(clave: String) = opciones.firstOrNull { it.clave == clave }
     Column(
         Modifier
             .fillMaxWidth()
@@ -158,66 +167,115 @@ private fun TarjetaParte(uiState: CapturaUiState, viewModel: CapturaViewModel, p
             .background(Color.White)
             .border(2.dp, if (abierta || tiene) SubestacionColors.Purple else SubestacionColors.PurpleBorderLight, forma)
     ) {
+        // Sin casilla aquí: la parte solo se abre o se cierra; lo que se marca son sus repuestos.
         Row(
             Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable { viewModel.onParteToggle(marca) }.padding(14.dp, 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (tiene) SubestacionColors.Purple else Color.White)
-                    .border(2.dp, if (tiene) SubestacionColors.Purple else SubestacionColors.PurpleBorder, RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (tiene) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-            }
-            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(parte.elementoNombre, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                val resumen = resumenEleccion(parte, eleccion)
+                val resumen = resumenParte(parte, opciones)
                 Text(
                     resumen ?: "Toca si cambiaste algo aquí",
                     color = if (resumen != null) SubestacionColors.Purple else SubestacionColors.TextTertiary,
                     fontWeight = FontWeight.Bold, fontSize = 13.sp
                 )
             }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                if (abierta) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = if (abierta) "Cerrar" else "Abrir",
+                tint = SubestacionColors.Purple, modifier = Modifier.size(28.dp)
+            )
         }
         if (abierta) {
             Column(Modifier.fillMaxWidth().padding(14.dp, 0.dp, 14.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("¿Qué repuesto pusiste?", color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Puedes marcar varios; cada uno lleva su cantidad.", color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 // Primero «Se cambió completo», después los del catálogo y al final «Otro».
-                OpcionRepuesto("Se cambió completo (${parte.elementoNombre})", eleccion?.completo == true, punteada = false) {
+                OpcionMarcable("Se cambió completo (${parte.elementoNombre})", marcada(CLAVE_COMPLETO), punteada = false, parte, uiState, viewModel) {
                     viewModel.onElementoCompleto(marca)
                 }
                 parte.repuestos.forEach { r ->
-                    OpcionRepuesto(r.nombre, eleccion?.repuestoId == r.id, punteada = false) { viewModel.onRepuestoElegido(marca, r.id) }
+                    OpcionMarcable(r.nombre, marcada("r${r.id}"), punteada = false, parte, uiState, viewModel) { viewModel.onRepuestoElegido(marca, r.id) }
                 }
-                OpcionRepuesto("Otro (escribirlo)", eleccion?.esOtro == true, punteada = true) { viewModel.onRepuestoOtro(marca) }
-                if (eleccion?.esOtro == true) {
-                    CampoOtro(
-                        "¿Qué repuesto?", eleccion?.otro.orEmpty(), "Ej. Terminal de ojo 2/0",
-                        { viewModel.onRepuestoOtroTexto(marca, it) }
-                    )
-                }
-                if (tiene) {
-                    val repuesto = parte.repuestos.firstOrNull { it.id == eleccion?.repuestoId }
-                    Text("¿Cuántos?", color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        BotonCantidad("−", habilitado = (eleccion?.cantidad ?: 1) > 1) { viewModel.onCantidadRepuesto(marca, -1) }
-                        Text(
-                            cantidadTexto(eleccion?.cantidad ?: 1, repuesto?.unidad ?: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo.UNIDAD_POR_DEFECTO),
-                            color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp,
-                            textAlign = TextAlign.Center, modifier = Modifier.width(120.dp)
-                        )
-                        BotonCantidad("+", habilitado = (eleccion?.cantidad ?: 1) < CANTIDAD_MAXIMA) { viewModel.onCantidadRepuesto(marca, 1) }
+                // Un «Por revisar» de la visita que ya no está entre los botones (al editar) también se ve y se puede quitar.
+                opciones.filter { o -> o.repuestoId != null && parte.repuestos.none { it.id == o.repuestoId } }.forEach { o ->
+                    OpcionMarcable(o.nombreConocido ?: "Repuesto", o, punteada = false, parte, uiState, viewModel) {
+                        viewModel.onRepuestoElegido(marca, o.repuestoId!!)
                     }
-                    val horas = marca.equipoId?.let { uiState.horasEscritas[it]?.toIntOrNull() }
-                    Text(
-                        textoProximoCambio(eleccion, repuesto, uiState.fecha, horas),
-                        color = SubestacionColors.Purple, fontWeight = FontWeight.Bold, fontSize = 13.sp
-                    )
                 }
+                OpcionMarcable("Otro (escribirlo)", marcada(CLAVE_OTRO), punteada = true, parte, uiState, viewModel) { viewModel.onRepuestoOtro(marca) }
+            }
+        }
+    }
+}
+
+/**
+ * Una opción del paso «Repuestos» como casilla: se pueden marcar varias. Marcada, debajo lleva lo suyo:
+ * el campo de «Otro», «¿Cuántos?» con − y + y cuándo toca otra vez.
+ */
+@Composable
+private fun OpcionMarcable(
+    texto: String, eleccion: EleccionRepuesto?, punteada: Boolean, parte: ParteMarcada,
+    uiState: CapturaUiState, viewModel: CapturaViewModel, onClick: () -> Unit
+) {
+    val marcada = eleccion != null
+    val forma = RoundedCornerShape(12.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(forma)
+            .background(if (marcada) SubestacionColors.PurpleTint else Color.White)
+            .border(
+                2.dp,
+                when {
+                    marcada -> SubestacionColors.Purple
+                    punteada -> SubestacionColors.DashedUploadBorder
+                    else -> SubestacionColors.PurpleBorderLight
+                },
+                forma
+            )
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (marcada) SubestacionColors.Purple else Color.White)
+                    .border(2.dp, if (marcada) SubestacionColors.Purple else SubestacionColors.PurpleBorder, RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (marcada) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(texto, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        }
+        if (eleccion != null) {
+            val marca = parte.marca
+            val repuesto = parte.repuestoDe(eleccion)
+            Column(Modifier.fillMaxWidth().padding(12.dp, 0.dp, 12.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (eleccion.esOtro) {
+                    CampoOtro("¿Qué repuesto?", eleccion.otro.orEmpty(), "Ej. Terminal de ojo 2/0", { viewModel.onRepuestoOtroTexto(marca, it) })
+                }
+                Text("¿Cuántos?", color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BotonCantidad("−", habilitado = eleccion.cantidad > 1) { viewModel.onCantidadRepuesto(marca, eleccion.clave, -1) }
+                    Text(
+                        cantidadTexto(eleccion.cantidad, repuesto?.unidad ?: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo.UNIDAD_POR_DEFECTO),
+                        color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp,
+                        textAlign = TextAlign.Center, modifier = Modifier.width(120.dp)
+                    )
+                    BotonCantidad("+", habilitado = eleccion.cantidad < CANTIDAD_MAXIMA) { viewModel.onCantidadRepuesto(marca, eleccion.clave, 1) }
+                }
+                val horas = marca.equipoId?.let { uiState.horasEscritas[it]?.toIntOrNull() }
+                Text(
+                    textoProximoCambio(eleccion, repuesto, uiState.fecha, horas),
+                    color = SubestacionColors.Purple, fontWeight = FontWeight.Bold, fontSize = 13.sp
+                )
             }
         }
     }
@@ -229,6 +287,7 @@ private fun CampoHoras(uiState: CapturaUiState, viewModel: CapturaViewModel, equ
     val horas = texto.toIntOrNull()
     val aviso = horas?.let { avisoHoras(it, equipo, uiState.fecha) }
     val confirmado = equipo.id in uiState.horasConfirmadas
+    val noSeAcepta = equipo in uiState.horasMenoresQueAntes
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Horas de ${equipo.nombre}", color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         OutlinedTextField(
@@ -250,7 +309,16 @@ private fun CampoHoras(uiState: CapturaUiState, viewModel: CapturaViewModel, equ
                 color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp
             )
         }
-        if (aviso != null && !confirmado) {
+        if (aviso != null && noSeAcepta) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SubestacionColors.RedBg)
+                    .border(1.5.dp, SubestacionColors.RedBorder, RoundedCornerShape(12.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(aviso, color = SubestacionColors.Red, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Revisa el número. Si no lo puedes leer, déjalo vacío.", color = SubestacionColors.Red, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+        } else if (aviso != null && !confirmado) {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SubestacionColors.AmberBg)
                     .border(1.5.dp, SubestacionColors.AmberBorder, RoundedCornerShape(12.dp)).padding(12.dp),
@@ -284,33 +352,6 @@ private fun OpcionGrande(texto: String, seleccionada: Boolean, modifier: Modifie
         contentAlignment = Alignment.Center
     ) {
         Text(texto, color = if (seleccionada) Color.White else SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-    }
-}
-
-/** Un repuesto para elegir (el de «Otro» con borde punteado). */
-@Composable
-private fun OpcionRepuesto(texto: String, seleccionada: Boolean, punteada: Boolean, onClick: () -> Unit) {
-    val forma = RoundedCornerShape(12.dp)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(forma)
-            .background(if (seleccionada) SubestacionColors.Purple else Color.White)
-            .border(
-                2.dp,
-                when {
-                    seleccionada -> SubestacionColors.Purple
-                    punteada -> SubestacionColors.DashedUploadBorder
-                    else -> SubestacionColors.PurpleBorderLight
-                },
-                forma
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Text(texto, color = if (seleccionada) Color.White else SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
     }
 }
 

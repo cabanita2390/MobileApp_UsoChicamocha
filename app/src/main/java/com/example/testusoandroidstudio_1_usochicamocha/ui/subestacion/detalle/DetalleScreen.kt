@@ -195,7 +195,9 @@ private fun DetalleContenido(d: EjecucionDetalle, disciplinas: List<Disciplina>,
                     SeccionEncabezado("QUÉ SE INTERVINO")
                     // Una fila por conjunto con los elementos que se marcaron adentro (y el texto de los que lo piden).
                     val etiqueta = { e: com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemRef ->
-                        if (e.detalle.isNullOrBlank()) e.nombre else "${e.nombre}: ${e.detalle}"
+                        (if (e.detalle.isNullOrBlank()) e.nombre else "${e.nombre}: ${e.detalle}") +
+                            // Con hallazgo: aquí estaba el problema (y lo que le encontraron).
+                            (if (e.conHallazgo) " (problema${e.hallazgoDetalle?.let { ": $it" }.orEmpty()})" else "")
                     }
                     val sueltos = d.elementos.filter { e -> e.conjuntoId == null || d.conjuntos.none { it.id == e.conjuntoId } }
                         .map(etiqueta) + listOfNotNull(d.elementoOtro?.takeIf { it.isNotBlank() }?.let { "Otro: $it" })
