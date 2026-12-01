@@ -81,7 +81,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ConjuntoElementoCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class
     ],
-    version = 60,
+    version = 61,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1013,6 +1013,16 @@ abstract class AppDatabase : RoomDatabase() {
                 database.execSQL("ALTER TABLE `mant_disciplina_cache` ADD COLUMN `usaRepuestos` INTEGER NOT NULL DEFAULT 0")
                 database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `repuestosJson` TEXT NOT NULL DEFAULT ''")
                 database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `lecturasHorasJson` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * Disciplina de las actividades no programadas de «Realizadas» (antes salían todas como Civil). Las filas
+         * viejas quedan con "" (sin etiqueta) hasta que Pendientes vuelve a bajar el año.
+         */
+        val MIGRATION_60_61 = object : Migration(60, 61) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_ejecucion_no_programada_cache` ADD COLUMN `disciplina` TEXT NOT NULL DEFAULT ''")
             }
         }
 

@@ -212,6 +212,7 @@ fun EjecucionResponseDto.toNoProgramadaCacheEntity(): EjecucionNoProgramadaCache
         mes = mesEjecucion,
         estacionId = estacionId,
         estacionNombre = estacionNombre,
-        actividadNombre = actividadNombre ?: descripcionLibre ?: "Actividad no catalogada"
+        actividadNombre = actividadNombre ?: descripcionLibre ?: "Actividad no catalogada",
+        disciplina = disciplina
     )
 }

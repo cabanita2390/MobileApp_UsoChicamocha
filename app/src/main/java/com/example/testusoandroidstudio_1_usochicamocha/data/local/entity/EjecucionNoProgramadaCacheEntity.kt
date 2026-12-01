@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.CitaProgramada
@@ -24,7 +25,9 @@ data class EjecucionNoProgramadaCacheEntity(
     val mes: Int,
     val estacionId: Long,
     val estacionNombre: String,
-    val actividadNombre: String
+    val actividadNombre: String,
+    /** Código de la disciplina (Room 61). "" = fila de antes de Room 61: sin etiqueta hasta el próximo refresco. */
+    @ColumnInfo(defaultValue = "") val disciplina: String = ""
 )
 
 /**
@@ -46,6 +49,7 @@ fun EjecucionNoProgramadaCacheEntity.toDomain(): CitaProgramada {
         ejecutado = 1,
         cumple = true,
         esProgramada = false,
-        ejecucionId = ejecucionId
+        ejecucionId = ejecucionId,
+        disciplina = disciplina
     )
 }

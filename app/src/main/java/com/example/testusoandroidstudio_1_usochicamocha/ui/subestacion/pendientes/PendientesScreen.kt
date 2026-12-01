@@ -223,9 +223,12 @@ private fun PendienteRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: ()
                     Spacer(Modifier.width(6.dp))
                     EstadoPill("No programada", SubestacionColors.ChipBg, SubestacionColors.TextQuaternary)
                 }
-                // Con dos disciplinas registrables, la píldora va en todas para distinguirlas.
-                Spacer(Modifier.width(6.dp))
-                com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.DisciplinaPill(citaUi.cita.disciplina)
+                // Con dos disciplinas registrables, la píldora va en todas para distinguirlas. Una no programada
+                // guardada antes de Room 61 no sabe su disciplina: va sin píldora (no «Civil» por defecto).
+                if (citaUi.cita.disciplina.isNotBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.DisciplinaPill(citaUi.cita.disciplina)
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     citaUi.cita.estacionNombre,

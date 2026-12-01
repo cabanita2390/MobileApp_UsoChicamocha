@@ -46,7 +46,7 @@ class AppDatabaseMigrationTest {
     private fun migracionesDesde(version: Int) = listOf(
         AppDatabase.MIGRATION_53_54, AppDatabase.MIGRATION_54_55, AppDatabase.MIGRATION_55_56,
         AppDatabase.MIGRATION_56_57, AppDatabase.MIGRATION_57_58, AppDatabase.MIGRATION_58_59,
-        AppDatabase.MIGRATION_59_60
+        AppDatabase.MIGRATION_59_60, AppDatabase.MIGRATION_60_61
     ).filter { it.startVersion >= version }.toTypedArray()
 
     private fun crearBaseEnVersion(version: Int): SQLiteDatabase {
