@@ -60,25 +60,6 @@ private fun unidadDe(parte: ParteMarcada, eleccion: EleccionRepuesto) =
     parte.repuestos.firstOrNull { it.id == eleccion.repuestoId }?.unidad
         ?: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo.UNIDAD_POR_DEFECTO
 
-/** Para el resumen del registro: «Motor eléctrico 3 › Borneras de potencia: Terminal de ojo 4/0 · 1 unidad». */
-internal fun resumenRepuestos(s: CapturaUiState): String {
-    if (s.cambioRepuestos != true) return "No se cambiaron"
-    val partes = s.partesMarcadas.associateBy { it.marca }
-    val textos = s.repuestosAEnviar.mapNotNull { r ->
-        val p = partes[MarcaElemento(r.conjuntoId, r.elementoId, r.equipoId)] ?: return@mapNotNull null
-        val proximo = r.proximoCambioFecha?.let { " · próximo cambio ${fechaDiaMesAnio(it)}" }.orEmpty()
-        "${p.grupo.titulo} › ${p.elementoNombre}: ${r.nombre} · ${cantidadTexto(r.cantidad, r.unidad)}$proximo"
-    }
-    return if (textos.isEmpty()) "No se cambiaron" else textos.joinToString(" · ")
-}
-
-/** Para el resumen del registro: «Motor eléctrico 3: 1.240 h»; null si no escribió ninguna. */
-internal fun resumenHoras(s: CapturaUiState): String? {
-    val nombres = s.equiposTodos.associate { it.id to it.nombre }
-    return s.lecturasAEnviar.takeIf { it.isNotEmpty() }
-        ?.joinToString(" · ") { "${nombres[it.equipoId] ?: "Equipo"}: ${miles(it.horas)} h" }
-}
-
 /**
  * Paso «Repuestos» (hoja de vida): «¿Cambiaste algún repuesto?» Sí / No; con Sí, las partes que marcó
  * en el paso anterior agrupadas por equipo: toca la parte → el repuesto → cuántos. Sin escribir, salvo

@@ -92,28 +92,6 @@ private fun iconoPorNombre(nombre: String): ImageVector = when (sinTildes(nombre
 internal fun sinTildes(texto: String): String =
     Normalizer.normalize(texto, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase().trim()
 
-/**
- * Lo marcado, para el resumen del registro: cada conjunto con sus elementos ("Transformador: Fusibles,
- * Estado físico (con óxido)"); "No aplica" si no hay nada.
- */
-internal fun resumenIntervenido(s: CapturaUiState): String {
-    val marcados = s.elementosAEnviar
-    val otros = s.otrosAEnviar.associate { it.conjuntoId to it.texto }
-    val grupos = s.gruposElementos
-    // Un grupo por equipo elegido ("Motor eléctrico 3: Borneras de potencia") o por conjunto.
-    val partes = grupos.mapIndexed { i, g ->
-        val c = g.conjunto
-        val ultimoDelConjunto = grupos.drop(i + 1).none { it.conjunto.id == c.id }
-        val nombres = c.elementos.mapNotNull { e ->
-            marcados.firstOrNull { it.conjuntoId == c.id && it.elementoId == e.id && it.equipoId == g.equipoId }
-                ?.let { m -> if (m.detalle != null) "${e.nombre} (${m.detalle})" else e.nombre }
-        } + listOfNotNull(otros[c.id]?.takeIf { ultimoDelConjunto })
-        if (nombres.isEmpty()) g.titulo else "${g.titulo}: ${nombres.joinToString(", ")}"
-    } + s.conjuntosSinElegir.map { "${it.nombre}: falta decir cuál" } + listOfNotNull(s.conjuntoOtro.trim().takeIf { s.conjuntoOtroActivo && it.isNotEmpty() }?.let { "Otro: $it" }) +
-        listOfNotNull(s.elementosSinConjunto.takeIf { it.isNotEmpty() }?.let { l -> "Sin conjunto: ${l.joinToString(", ") { it.nombre }}" })
-    return if (partes.isEmpty()) "No aplica" else partes.joinToString(" · ")
-}
-
 /** Elementos de un conjunto que coinciden con la búsqueda (todos si no se busca nada). */
 internal fun elementosVisibles(conjunto: ItemIntervenido, busqueda: String): List<ElementoDeConjunto> {
     val q = sinTildes(busqueda)

@@ -47,9 +47,6 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ActividadCatalogo
-import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.L_ACT
-import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.L_MANT
-import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.L_RES
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.etiquetaDeEstado
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDisciplina
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreMes
@@ -1189,57 +1186,7 @@ private fun PasoEvidencia(
         if (!uiState.esEdicion) {
             item { SubestacionType.Hint("Se guardan en el equipo y se suben solas cuando haya señal.") }
         }
-        item {
-            Column(
-                Modifier.fillMaxWidth().clip(SubestacionShapes.CardLarge).background(Color.White)
-                    .border(1.5.dp, SubestacionColors.PurpleBorderLight, SubestacionShapes.CardLarge)
-            ) {
-                Box(Modifier.fillMaxWidth().background(SubestacionColors.SectionHeaderBackground).padding(16.dp, 13.dp)) {
-                    SubestacionType.SectionLabel("Resumen del registro")
-                }
-                // Sin el ID crudo de la cita/registro — no le dice nada al técnico,
-                // la estación/actividad/fecha ya se muestran arriba en el resumen.
-                val origen = when {
-                    uiState.esEdicion -> "Corrección de un registro ya sincronizado"
-                    // Mismo vocabulario que la web: Cronograma, Orden de trabajo o Imprevisto (lo decide la
-                    // cita o la orden, no el técnico). La visita de una orden no es un imprevisto.
-                    uiState.ordenMode -> "Orden de trabajo${uiState.orden?.consecutivo?.let { " $it" } ?: ""} · corrige un hallazgo, no suma al avance"
-                    uiState.programacionId != null -> "Cronograma · suma al avance"
-                    else -> "Imprevisto · sin cita del cronograma, no suma al avance"
-                }
-                val resumen = buildList {
-                    add("Fecha" to uiState.fecha)
-                    add(
-                        "Mes / semana" to "${nombreMes(uiState.mesEjecucion)} · Semana ${uiState.semanaEjecucion}" +
-                            if (uiState.periodoAjustadoManualmente) " (ajustado a mano)" else ""
-                    )
-                    add("Responsable" to responsableDelRegistro(uiState).ifBlank { "—" })
-                    if (uiState.esEdicion) add("Editado por" to uiState.responsableNombre.ifBlank { "—" })
-                    add("Estación" to uiState.estacionNombre)
-                    add("Disciplina" to nombreDisciplina(uiState.disciplinaSeleccionada))
-                    add("Tipo actividad" to (L_ACT[uiState.tipoActividad] ?: uiState.tipoActividad))
-                    add("Mantenimiento" to (L_MANT[uiState.tipoMantenimiento] ?: uiState.tipoMantenimiento))
-                    add("Actividad" to (uiState.actividadNombre ?: uiState.descripcionLibre.ifBlank { "—" }))
-                    if (uiState.conIntervenido) add("Qué se intervino" to resumenIntervenido(uiState))
-                    if (uiState.conRepuestos) {
-                        add("Repuestos" to resumenRepuestos(uiState))
-                        resumenHoras(uiState)?.let { add("Horas" to it) }
-                    }
-                    add("Resultado" to (L_RES[uiState.resultado] ?: uiState.resultado))
-                    resumenProblema(uiState)?.let { add("Dónde está el problema" to it) }
-                    add("Observaciones" to uiState.observaciones.ifBlank { "Sin observaciones" })
-                    if (!uiState.esEdicion) add("Fotografías" to "${uiState.fotos.size} adjunta(s)")
-                    if (uiState.esEdicion) add("Motivo edición" to uiState.motivoEdicion)
-                    add("Origen" to origen)
-                }
-                resumen.forEach { (k, v) ->
-                    Row(Modifier.fillMaxWidth().padding(16.dp, 11.dp)) {
-                        Text(k, color = SubestacionColors.TextMeta, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, modifier = Modifier.width(112.dp))
-                        Text(v, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
+        item { TarjetaResumen(uiState, responsableDelRegistro(uiState)) }
     }
 }
 

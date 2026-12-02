@@ -29,17 +29,6 @@ import androidx.compose.ui.unit.sp
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionColors
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionType
 
-/** Para el resumen del registro: «Motor 4 › Borneras de potencia: borne recalentado»; null si no aplica. */
-internal fun resumenProblema(s: CapturaUiState): String? {
-    if (!s.conProblema) return null
-    val problemas = s.problemasEfectivos
-    val textos = s.partesMarcadas.filter { it.marca in problemas }.map { p ->
-        val que = s.detallesProblema[p.marca]?.trim()?.takeIf { it.isNotEmpty() }
-        "${p.grupo.titulo} › ${p.elementoNombre}${que?.let { ": $it" }.orEmpty()}"
-    }
-    return textos.takeIf { it.isNotEmpty() }?.joinToString(" · ")
-}
-
 /**
  * «¿Dónde está el problema?» (paso Resultado, con hallazgo): sobre lo que el operario marcó en
  * «¿Qué se intervino?», agrupado por equipo. Con un solo elemento no pregunta (el problema queda ahí);

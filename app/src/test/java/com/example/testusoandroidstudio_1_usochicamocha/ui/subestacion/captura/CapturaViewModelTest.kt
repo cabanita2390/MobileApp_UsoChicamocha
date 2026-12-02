@@ -1206,8 +1206,11 @@ class CapturaViewModelTest {
         viewModel.onDetalleElementoChange(transformador.id, 302L, "  Con óxido ")
         viewModel.onElementoOtroToggle(transformador.id)
         viewModel.onElementoOtroChange(transformador.id, "  Bornera auxiliar ")
-        assertEquals("Transformador: Fusibles, Estado físico (Con óxido), Bornera auxiliar",
-            resumenIntervenido(viewModel.uiState.value))
+        assertEquals(
+            listOf(ResumenEquipo("Transformador", lineas = listOf(
+                ResumenLinea("Fusibles"), ResumenLinea("Estado físico (Con óxido)"), ResumenLinea("Bornera auxiliar")))),
+            resumenPorEquipo(viewModel.uiState.value)
+        )
         viewModel.onSiguiente()
         viewModel.onResultadoChange("CONFORME")
         viewModel.onObservacionesChange("Sin novedades")
@@ -1398,7 +1401,7 @@ class CapturaViewModelTest {
         assertTrue(viewModel.esPasoValido(3))
         assertEquals(listOf("Motor eléctrico 3"), s.gruposElementos.map { it.titulo })
         assertEquals(listOf(ElementoMarcado(motores.id, 311L, null, motor3.id)), s.elementosAEnviar)
-        assertEquals("Motor eléctrico 3: Borneras de potencia", resumenIntervenido(s))
+        assertEquals(listOf(ResumenEquipo("Motor eléctrico 3", lineas = listOf(ResumenLinea("Borneras de potencia")))), resumenPorEquipo(s))
         assertEquals("Conjunto + motor + elemento", 3, s.totalIntervenido)
     }
 
@@ -1450,10 +1453,11 @@ class CapturaViewModelTest {
         assertTrue(viewModel.esPasoValido(4))
         val proximo = hoy.plusMonths(6).toString()
         assertEquals(
-            "Motor eléctrico 3 › Borneras de potencia: Terminal de ojo 4/0 · 2 unidades · próximo cambio ${fechaDiaMesAnio(proximo)}",
-            resumenRepuestos(viewModel.uiState.value)
+            "El repuesto y las horas quedan dentro de su motor",
+            listOf(ResumenEquipo("Motor eléctrico 3", "1.240 h", listOf(ResumenLinea("Borneras de potencia",
+                repuestos = listOf("Terminal de ojo 4/0 · 2 unidades · próximo cambio ${fechaDiaMesAnio(proximo)}"))))),
+            resumenPorEquipo(viewModel.uiState.value)
         )
-        assertEquals("Motor eléctrico 3: 1.240 h", resumenHoras(viewModel.uiState.value))
 
         viewModel.onSiguiente()
         viewModel.onResultadoChange("CONFORME")
@@ -1503,7 +1507,7 @@ class CapturaViewModelTest {
         viewModel.onCambioRepuestos(false)
         assertTrue(viewModel.esPasoValido(4))
         assertTrue(viewModel.uiState.value.repuestosAEnviar.isEmpty())
-        assertEquals("No se cambiaron", resumenRepuestos(viewModel.uiState.value))
+        assertTrue(resumenPorEquipo(viewModel.uiState.value).single().lineas.single().repuestos.isEmpty())
     }
 
     @Test
@@ -1531,12 +1535,17 @@ class CapturaViewModelTest {
         assertEquals(listOf(false, true), enviados.map { it.conHallazgo })
         assertEquals("Borne T2 recalentado", enviados.single { it.conHallazgo }.hallazgoDetalle)
         assertNull(enviados.single { !it.conHallazgo }.hallazgoDetalle)
-        assertEquals("Motor eléctrico 3 › Borneras de potencia: Borne T2 recalentado", resumenProblema(viewModel.uiState.value))
+        val resumen = resumenPorEquipo(viewModel.uiState.value)
+        assertEquals(listOf(false, true), resumen.map { it.conProblema })
+        assertEquals(
+            ResumenLinea("Borneras de potencia", problema = true, queSeEncontro = "Borne T2 recalentado"),
+            resumen.single { it.titulo == "Motor eléctrico 3" }.lineas.single()
+        )
 
         // Si al final es Conforme, no se manda ningún problema.
         viewModel.onResultadoChange("CONFORME")
         assertTrue(viewModel.uiState.value.elementosAEnviar.none { it.conHallazgo || it.hallazgoDetalle != null })
-        assertNull(resumenProblema(viewModel.uiState.value))
+        assertTrue(resumenPorEquipo(viewModel.uiState.value).none { it.conProblema })
     }
 
     @Test
@@ -1597,6 +1606,10 @@ class CapturaViewModelTest {
             "Se cambió completo · 3 unidades · Terminal de ojo 4/0 · 2 unidades · Bornera auxiliar · 1 unidad",
             resumenParte(viewModel.uiState.value.partesMarcadas.single(), viewModel.uiState.value.repuestosElegidos[parte].orEmpty())
         )
+        // En el resumen, «completo» no repite el nombre del elemento («Borneras de potencia: Borneras de potencia»).
+        val enResumen = resumenPorEquipo(viewModel.uiState.value).single().lineas.single().repuestos
+        assertTrue(enResumen.first(), enResumen.first().startsWith("Se cambió completo · 3 unidades"))
+        assertTrue(enResumen.none { it.startsWith("Borneras de potencia") })
 
         // Tocar otra vez el terminal lo quita; las otras dos quedan con su cantidad.
         viewModel.onRepuestoElegido(parte, terminal.id)
