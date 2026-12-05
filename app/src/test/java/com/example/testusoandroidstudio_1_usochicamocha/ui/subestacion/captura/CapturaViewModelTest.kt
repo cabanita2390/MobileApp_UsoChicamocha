@@ -7,6 +7,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMar
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoOtro
 import android.content.Context
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.TokenManager
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.toDto
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ActividadCatalogo
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.CitaProgramada
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.Ejecucion
@@ -1835,5 +1836,361 @@ class CapturaViewModelTest {
         advanceUntilIdle()
         viewModel.onHorasChange(motor3.id, "1.2a3 h 45678901")
         assertEquals("1234567", viewModel.uiState.value.horasEscritas[motor3.id])
+    }
+
+    // ---- Electromecánico (backend V59): equipos compartidos (D10), subsistemas (D12), medidas (D13) y críticos ----
+
+    private val medDesalineacion = com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo(
+        id = 41L, nombre = "Desalineación horizontal inicial", tipo = "NUMERO", unidad = "mm",
+        minimo = java.math.BigDecimal("-10"), maximo = java.math.BigDecimal("10")
+    )
+    private val medPataCoja = com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo(
+        id = 42L, nombre = "Pata coja", tipo = "SI_NO"
+    )
+    private val medResultado = com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo(
+        id = 43L, nombre = "Resultado", tipo = "OPCION",
+        opciones = listOf("Dentro de tolerancia", "Aceptable con observación", "Fuera de tolerancia")
+    )
+    private val medAnillos = com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo(
+        id = 44L, nombre = "Anillos", tipo = "NUMERO", minimo = java.math.BigDecimal.ONE, maximo = java.math.BigDecimal("20"), entero = true
+    )
+    private val actividadMecanica = ActividadCatalogo(id = 22L, nombre = "Mantenimiento electromecánico", disciplina = "ELECTROMECANICO")
+    private val motorEM = ItemIntervenido(
+        id = 201L, nombre = "Motor", disciplina = "ELECTROMECANICO", tipo = ItemIntervenido.CONJUNTO, variosEquipos = true,
+        elementos = listOf(
+            ElementoDeConjunto(401L, "Alineación láser", medidas = listOf(medDesalineacion, medPataCoja, medResultado)),
+            ElementoDeConjunto(402L, "Rodamientos"),
+            ElementoDeConjunto(403L, "Cordón plomajinado", medidas = listOf(medAnillos))
+        )
+    )
+    /** El Motor 1 y el 3 son los mismos de Eléctrico, también en el conjunto «Motor» de Electromecánico (D10). */
+    private val motor1Compartido = motor1.copy(conjuntoIds = listOf(motores.id, motorEM.id), subsistemaId = 1L, subsistemaNombre = "Subsistema 1")
+    private val motor3Compartido = motor3.copy(conjuntoIds = listOf(motores.id, motorEM.id), ultimaLecturaHoras = null)
+    /** Solo de Eléctrico. */
+    private val motor5 = motor1.copy(id = 35L, nombre = "Motor eléctrico 5", orden = 5, conjuntoIds = listOf(motores.id))
+
+    private fun conElectromecanico() {
+        DisciplinasVigentes.actualizar(
+            listOf(
+                Disciplina("CIVIL", "Civil", "C", 1, true, Disciplina.CONJUNTOS_NO, false, false, false),
+                Disciplina("ELECTRICO", "Eléctrico", "E", 2, true, Disciplina.CONJUNTOS_OBLIGATORIO, true, true, false, usaRepuestos = true),
+                Disciplina("ELECTROMECANICO", "Electromecánico", "M", 3, true, Disciplina.CONJUNTOS_OBLIGATORIO, true, true, false,
+                    usaRepuestos = true, usaCriticos = true)
+            )
+        )
+        every { obtenerActividadesCacheUseCase() } returns flowOf(listOf(actividad, actividadElectrica, actividadMecanica))
+        every { obtenerItemsIntervenidosUseCase() } returns flowOf(listOf(transformador, motores, motorEM))
+        every { obtenerEquiposUseCase() } returns flowOf(listOf(motor1Compartido, motor3Compartido, motor5, motorOtraEstacion))
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.hastaIntervenidoMecanico() {
+        viewModel.onEstacionSeleccionada(estacion)
+        viewModel.onDisciplinaSeleccionada("ELECTROMECANICO")
+        viewModel.onSiguiente()
+        viewModel.onTipoActividadChange("MANTENIMIENTO")
+        viewModel.onTipoMantenimientoChange("PREVENTIVO")
+        viewModel.onActividadSeleccionada(actividadMecanica)
+        advanceUntilIdle()
+        viewModel.onSiguiente()
+    }
+
+    private val pasoResultado get() = viewModel.uiState.value.pasos.indexOf(PASO_RESULTADO) + 1
+
+    @Test
+    fun `un motor de Electrico aparece en el conjunto de Electromecanico por sus conjuntoIds`() = runTest {
+        conElectromecanico()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenidoMecanico()
+        val s = viewModel.uiState.value
+        assertEquals(PASO_INTERVENIDO, s.pasoActual)
+        assertEquals("Los compartidos, no el que solo es de Eléctrico", listOf(motor1Compartido, motor3Compartido), s.equiposDe(motorEM.id))
+        assertEquals(listOf(motor1Compartido, motor3Compartido, motor5), s.equiposDe(motores.id))
+        assertTrue(s.preguntaCual(motorEM))
+        assertEquals("Motor eléctrico 1 · Subsistema 1", motor1Compartido.nombreConSubsistema)
+        assertEquals("Sin subsistema, solo el nombre", "Motor eléctrico 3", motor3Compartido.nombreConSubsistema)
+        // Caché vieja (sin conjuntoIds): solo su conjunto de origen.
+        assertTrue(motor1.estaEn(motores.id))
+        assertFalse(motor1.estaEn(motorEM.id))
+
+        viewModel.onConjuntoToggle(motorEM.id)
+        viewModel.onEquipoToggle(motorEM.id, motor1Compartido.id)
+        viewModel.onElementoToggle(motorEM.id, 402L, motor1Compartido.id)
+        assertEquals(listOf(ElementoMarcado(motorEM.id, 402L, null, motor1Compartido.id)), viewModel.uiState.value.elementosAEnviar)
+        assertEquals("El horómetro del motor compartido se pide igual", listOf(motor1Compartido.id), viewModel.uiState.value.equiposConHoras.map { it.id })
+    }
+
+    @Test
+    fun `las medidas se validan como el backend y no dejan seguir con un valor que no cuadra`() = runTest {
+        conElectromecanico()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenidoMecanico()
+        viewModel.onConjuntoToggle(motorEM.id)
+        viewModel.onEquipoToggle(motorEM.id, motor1Compartido.id)
+        viewModel.onElementoToggle(motorEM.id, 401L, motor1Compartido.id)
+        viewModel.onElementoToggle(motorEM.id, 403L, motor1Compartido.id)
+        val alineacion = MarcaElemento(motorEM.id, 401L, motor1Compartido.id)
+        val cordon = MarcaElemento(motorEM.id, 403L, motor1Compartido.id)
+        assertEquals(listOf(medDesalineacion, medPataCoja, medResultado), viewModel.uiState.value.medidasDe(alineacion))
+        assertTrue("Todas opcionales: sin medir se puede seguir", viewModel.esPasoValido(3))
+
+        // Fuera de rango (¿lo escribió en cm?): aviso y no deja seguir.
+        viewModel.onMedidaChange(alineacion, medDesalineacion.id, "15")
+        var s = viewModel.uiState.value
+        assertTrue(s.lecturaMedida(alineacion, medDesalineacion) is LecturaMedida.Invalida)
+        assertEquals(listOf(alineacion to medDesalineacion), s.medidasConError)
+        assertFalse(viewModel.esPasoValido(3))
+        // Con coma del teclado en español y negativo: vale.
+        viewModel.onMedidaChange(alineacion, medDesalineacion.id, "-0,120")
+        assertEquals(LecturaMedida.Valida("-0.12"), viewModel.uiState.value.lecturaMedida(alineacion, medDesalineacion))
+        assertTrue(viewModel.esPasoValido(3))
+
+        // Entero: con decimales no.
+        viewModel.onMedidaChange(cordon, medAnillos.id, "2,5")
+        assertFalse(viewModel.esPasoValido(3))
+        viewModel.onMedidaChange(cordon, medAnillos.id, "")
+        assertTrue("Borrarla también deja seguir", viewModel.esPasoValido(3))
+        viewModel.onMedidaChange(cordon, medAnillos.id, "3 anillos")
+        assertEquals("El campo numérico solo deja el número", "3", viewModel.uiState.value.medidasEscritas[cordon]?.get(medAnillos.id))
+
+        // Sí / No y opciones: una; tocar la elegida la quita.
+        viewModel.onMedidaOpcion(alineacion, medPataCoja.id, "SI")
+        viewModel.onMedidaOpcion(alineacion, medResultado.id, "Fuera de tolerancia")
+        viewModel.onMedidaOpcion(alineacion, medResultado.id, "Dentro de tolerancia")
+        s = viewModel.uiState.value
+        assertEquals(
+            "Se envían normalizadas, en el orden de la medida",
+            listOf(
+                com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor(41L, "-0.12"),
+                com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor(42L, "SI"),
+                com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor(43L, "Dentro de tolerancia")
+            ),
+            s.elementosAEnviar.single { it.elementoId == 401L }.medidas
+        )
+        assertEquals(listOf(com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor(44L, "3")),
+            s.elementosAEnviar.single { it.elementoId == 403L }.medidas)
+        viewModel.onMedidaOpcion(alineacion, medPataCoja.id, "SI")
+        assertEquals("Vacía no se manda", listOf(41L, 43L), viewModel.uiState.value.elementosAEnviar.single { it.elementoId == 401L }.medidas.map { it.medidaId })
+
+        // Quitar la marca se lleva sus medidas; quitar el equipo, las de todos sus elementos.
+        viewModel.onElementoToggle(motorEM.id, 401L, motor1Compartido.id)
+        assertNull(viewModel.uiState.value.medidasEscritas[alineacion])
+        viewModel.onEquipoToggle(motorEM.id, motor1Compartido.id)
+        assertTrue(viewModel.uiState.value.medidasEscritas.isEmpty())
+    }
+
+    @Test
+    fun `al guardar cada elemento lleva sus medidas y si es critico`() = runTest {
+        val guardada = io.mockk.slot<Ejecucion>()
+        coEvery { guardarEjecucionLocalUseCase(capture(guardada), any()) } just Runs
+        conElectromecanico()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenidoMecanico()
+        viewModel.onConjuntoToggle(motorEM.id)
+        viewModel.onEquipoToggle(motorEM.id, motor3Compartido.id)
+        viewModel.onElementoToggle(motorEM.id, 401L, motor3Compartido.id)
+        val alineacion = MarcaElemento(motorEM.id, 401L, motor3Compartido.id)
+        viewModel.onMedidaChange(alineacion, medDesalineacion.id, "0,12")
+        viewModel.onMedidaOpcion(alineacion, medPataCoja.id, "NO")
+        viewModel.onSiguiente()
+        assertEquals(PASO_REPUESTOS, viewModel.uiState.value.pasoActual)
+        viewModel.onCambioRepuestos(false)
+        viewModel.onSiguiente()
+        viewModel.onResultadoChange("CONFORME")
+        viewModel.onObservacionesChange("Alineación dentro de tolerancia")
+        viewModel.onComponenteCritico(true)
+        viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+
+        val e = guardada.captured
+        assertEquals("ELECTROMECANICO", e.disciplina)
+        assertEquals(
+            listOf(ElementoMarcado(motorEM.id, 401L, null, motor3Compartido.id, critico = true, medidas = listOf(
+                com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor(41L, "0.12"),
+                com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor(42L, "NO")
+            ))),
+            e.elementosMarcados
+        )
+        // Y así viaja al backend.
+        val dto = e.elementosMarcados.single().toDto()
+        assertEquals(true, dto.critico)
+        assertEquals(listOf("0.12", "NO"), dto.medidas?.map { it.valor })
+    }
+
+    @Test
+    fun `la pregunta del componente critico no depende del resultado y con un solo elemento lo marca a el`() = runTest {
+        conElectromecanico()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenidoMecanico()
+        viewModel.onConjuntoToggle(motorEM.id)
+        viewModel.onEquipoToggle(motorEM.id, motor1Compartido.id)
+        viewModel.onElementoToggle(motorEM.id, 402L, motor1Compartido.id)
+        viewModel.onResultadoChange("CONFORME")
+        viewModel.onObservacionesChange("Sin novedad")
+        var s = viewModel.uiState.value
+        assertTrue(s.conCriticos)
+        assertFalse("Viene en No", s.componenteCritico)
+        assertTrue(s.elementosAEnviar.none { it.critico })
+
+        viewModel.onComponenteCritico(true)
+        s = viewModel.uiState.value
+        assertEquals("En Conforme también, y con uno solo es ese", listOf(true), s.elementosAEnviar.map { it.critico })
+        assertFalse(s.faltaCritico)
+        assertTrue(viewModel.esPasoValido(pasoResultado))
+        assertTrue("Crítico no es hallazgo", s.elementosAEnviar.none { it.conHallazgo })
+    }
+
+    @Test
+    fun `con varios elementos y Si hay que marcar cual es critico`() = runTest {
+        conElectromecanico()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenidoMecanico()
+        viewModel.onConjuntoToggle(motorEM.id)
+        viewModel.onEquipoToggle(motorEM.id, motor1Compartido.id)
+        viewModel.onEquipoToggle(motorEM.id, motor3Compartido.id)
+        viewModel.onElementoToggle(motorEM.id, 402L, motor1Compartido.id)
+        viewModel.onElementoToggle(motorEM.id, 402L, motor3Compartido.id)
+        val rodamientos3 = MarcaElemento(motorEM.id, 402L, motor3Compartido.id)
+        viewModel.onResultadoChange("CON_HALLAZGOS")
+        viewModel.onObservacionesChange("Rodamiento con ruido")
+        viewModel.onProblemaToggle(rodamientos3)
+        viewModel.onComponenteCritico(true)
+        assertTrue(viewModel.uiState.value.faltaCritico)
+        assertFalse(viewModel.esPasoValido(pasoResultado))
+
+        viewModel.onCriticoToggle(rodamientos3)
+        var s = viewModel.uiState.value
+        assertTrue(viewModel.esPasoValido(pasoResultado))
+        assertEquals("El mismo elemento puede ser crítico y tener el problema", listOf(false to false, true to true),
+            s.elementosAEnviar.map { it.critico to it.conHallazgo })
+        assertEquals(listOf(false, true), resumenPorEquipo(s).flatMap { r -> r.lineas.map { it.critico } })
+
+        // Con No se quitan, aunque las casillas sigan marcadas.
+        viewModel.onComponenteCritico(false)
+        s = viewModel.uiState.value
+        assertTrue(s.elementosAEnviar.none { it.critico })
+        assertFalse(s.faltaCritico)
+        // Quitar la marca se lleva el crítico.
+        viewModel.onComponenteCritico(true)
+        viewModel.onElementoToggle(motorEM.id, 402L, motor3Compartido.id)
+        assertFalse(rodamientos3 in viewModel.uiState.value.criticos)
+    }
+
+    @Test
+    fun `en una disciplina sin criticos no se pregunta ni se manda`() = runTest {
+        conElectromecanico()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(transformador.id)
+        viewModel.onElementoToggle(transformador.id, 301L)
+        viewModel.onComponenteCritico(true)
+        val s = viewModel.uiState.value
+        assertEquals("ELECTRICO", s.disciplinaSeleccionada)
+        assertFalse(s.conCriticos)
+        assertFalse(s.faltaCritico)
+        assertTrue(s.criticosEfectivos.isEmpty())
+        assertTrue(s.elementosAEnviar.none { it.critico })
+    }
+
+    @Test
+    fun `el borrador guarda las medidas escritas y los criticos y los recupera`() {
+        val alineacion = MarcaElemento(motorEM.id, 401L, motor1Compartido.id)
+        val rodamientos = MarcaElemento(motorEM.id, 402L, motor3Compartido.id)
+        val estado = CapturaUiState(
+            disciplinaSeleccionada = "ELECTROMECANICO",
+            elementosMarcados = setOf(alineacion, rodamientos),
+            // Lo escrito tal cual, aunque todavía no cuadre: al volver se corrige.
+            medidasEscritas = mapOf(alineacion to mapOf(41L to "15", 42L to "SI")),
+            componenteCritico = true,
+            criticos = setOf(rodamientos)
+        )
+        val recuperado = BorradorCaptura.desdeJson(BorradorCaptura.de(estado).aJson())!!.aplicarA(CapturaUiState())
+        assertEquals(estado.medidasEscritas, recuperado.medidasEscritas)
+        assertTrue(recuperado.componenteCritico)
+        assertEquals(setOf(rodamientos), recuperado.criticos)
+
+        // Un borrador de la versión anterior (sin medidas ni críticos) se abre igual.
+        val viejo = """{"currentStep":3,"fecha":"2026-12-01","estacionNombre":"Duitama","mesEjecucion":12,"semanaEjecucion":1,""" +
+            """"periodoAjustadoManualmente":false,"tipoActividad":"INSPECCION","tipoMantenimiento":"PREVENTIVO","modoLibre":false,""" +
+            """"descripcionLibre":"","resultado":"","observaciones":"","fotos":[],"disciplina":"ELECTRICO",""" +
+            """"marcas":[{"conjuntoId":103,"elementoId":311,"equipoId":33}]}"""
+        val deViejo = BorradorCaptura.desdeJson(viejo)!!.aplicarA(CapturaUiState())
+        assertEquals(setOf(MarcaElemento(103L, 311L, 33L)), deViejo.elementosMarcados)
+        assertTrue(deViejo.medidasEscritas.isEmpty())
+        assertFalse(deViejo.componenteCritico)
+        assertTrue(deViejo.criticos.isEmpty())
+    }
+
+    @Test
+    fun `editar carga las medidas y los criticos del servidor y los manda de vuelta`() = runTest {
+        conElectromecanico()
+        coEvery { obtenerDetalleEjecucionUseCase(57L) } returns Result.success(
+            detalleFixture().copy(
+                id = 57L, disciplina = "ELECTROMECANICO", estacionId = estacion.id, actividadId = actividadMecanica.id,
+                actividadNombre = actividadMecanica.nombre,
+                conjuntos = listOf(ItemRef(motorEM.id, motorEM.nombre)),
+                elementos = listOf(
+                    ItemRef(401L, "Alineación láser", conjuntoId = motorEM.id, equipoId = motor1Compartido.id, equipoNombre = motor1Compartido.nombre,
+                        critico = true, medidas = listOf(
+                            com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaDetalle(41L, "Desalineación horizontal inicial", "mm", "0.12"),
+                            com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaDetalle(42L, "Pata coja", null, "SI")
+                        )),
+                    ItemRef(402L, "Rodamientos", conjuntoId = motorEM.id, equipoId = motor1Compartido.id, equipoNombre = motor1Compartido.nombre)
+                )
+            )
+        )
+        var enviada: EjecucionEdicion? = null
+        coEvery { editarEjecucionUseCase(57L, any()) } answers { enviada = secondArg(); Result.success(detalleFixture()) }
+        createViewModel()
+        advanceUntilIdle()
+        viewModel.cargarParaEditar(57L)
+        advanceUntilIdle()
+
+        val alineacion = MarcaElemento(motorEM.id, 401L, motor1Compartido.id)
+        var s = viewModel.uiState.value
+        assertTrue(s.componenteCritico)
+        assertEquals(setOf(alineacion), s.criticos)
+        assertEquals(mapOf(alineacion to mapOf(41L to "0.12", 42L to "SI")), s.medidasEscritas)
+        assertEquals(
+            ResumenLinea("Alineación láser", medidas = "Desalineación horizontal inicial 0.12 mm · Pata coja Sí", critico = true),
+            resumenPorEquipo(s).single().lineas.first()
+        )
+
+        viewModel.onMedidaChange(alineacion, medDesalineacion.id, "0,2")
+        viewModel.onMotivoEdicionChange("Se corrige la desalineación medida")
+        s = viewModel.uiState.value
+        repeat(s.nSteps) { viewModel.onSiguiente() }
+        advanceUntilIdle()
+
+        val e = enviada!!.elementosMarcados!!
+        assertEquals(listOf(true, false), e.map { it.critico })
+        assertEquals(listOf("0.2", "SI"), e.first().medidas.map { it.valor })
+        assertTrue(e.last().medidas.isEmpty())
+    }
+
+    @Test
+    fun `normalizacion de medidas y textos del resumen`() {
+        assertEquals(LecturaMedida.Vacia, leerMedida(medDesalineacion, "  "))
+        assertEquals(LecturaMedida.Valida("0.12"), leerMedida(medDesalineacion, "0,120"))
+        assertEquals(LecturaMedida.Valida("10"), leerMedida(medDesalineacion, "10.0"))
+        assertTrue(leerMedida(medDesalineacion, "-10.01") is LecturaMedida.Invalida)
+        assertTrue(leerMedida(medDesalineacion, "1,2,3") is LecturaMedida.Invalida)
+        assertEquals(LecturaMedida.Valida("SI"), leerMedida(medPataCoja, "Sí"))
+        assertEquals(LecturaMedida.Valida("Aceptable con observación"), leerMedida(medResultado, "aceptable con OBSERVACION"))
+        assertTrue(leerMedida(medResultado, "Regular") is LecturaMedida.Invalida)
+        assertEquals("Un segundo separador se ignora", "-0,57", limpiarNumeroMedida("-0,5,7 mm"))
+        assertEquals("12", limpiarNumeroMedida("1-2"))
+        assertEquals("-10 a 10 mm", textoRango(medDesalineacion))
+        assertEquals("Pata coja No", textoMedida("Pata coja", null, "NO"))
+        assertEquals("Longitud 120 cm", textoMedida("Longitud", "cm", "120"))
+        assertEquals("Resultado Fuera de tolerancia", textoMedida("Resultado", "mm", "Fuera de tolerancia"))
     }
 }

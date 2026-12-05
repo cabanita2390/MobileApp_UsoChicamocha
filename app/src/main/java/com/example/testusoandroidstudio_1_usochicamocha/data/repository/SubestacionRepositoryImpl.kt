@@ -293,7 +293,8 @@ class SubestacionRepositoryImpl @Inject constructor(
                     com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto(
                         it.elementoId, it.nombre, it.pideDetalle,
                         com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.repuestosDeCache(it.repuestosJson),
-                        vidaCompletoMeses = it.vidaCompletoMeses, vidaCompletoHoras = it.vidaCompletoHoras
+                        vidaCompletoMeses = it.vidaCompletoMeses, vidaCompletoHoras = it.vidaCompletoHoras,
+                        medidas = com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.medidasDeCache(it.medidasJson)
                     )
                 })
             }

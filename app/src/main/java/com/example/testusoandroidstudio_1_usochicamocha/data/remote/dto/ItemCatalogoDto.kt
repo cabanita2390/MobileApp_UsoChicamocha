@@ -26,7 +26,21 @@ data class ElementoDeConjuntoDto(
     @SerializedName("repuestos") val repuestos: List<RepuestoDto>? = null,
     /** Backend V58: cada cuánto se cambia el elemento entero («Se cambió completo»); null si no aplica. */
     @SerializedName("vidaUtilMeses") val vidaUtilMeses: Int? = null,
-    @SerializedName("vidaUtilHoras") val vidaUtilHoras: Int? = null
+    @SerializedName("vidaUtilHoras") val vidaUtilHoras: Int? = null,
+    /** Backend V59 (D13): lo que se mide al marcarlo, en orden; null en backends anteriores. */
+    @SerializedName("medidas") val medidas: List<MedidaDto>? = null
+)
+
+/** Espejo de MedidaResponse: una medida de un elemento (NUMERO, SI_NO u OPCION). */
+data class MedidaDto(
+    @SerializedName("id") val id: Long?,
+    @SerializedName("nombre") val nombre: String?,
+    @SerializedName("tipo") val tipo: String?,
+    @SerializedName("unidad") val unidad: String? = null,
+    @SerializedName("minimo") val minimo: java.math.BigDecimal? = null,
+    @SerializedName("maximo") val maximo: java.math.BigDecimal? = null,
+    @SerializedName("entero") val entero: Boolean? = null,
+    @SerializedName("opciones") val opciones: List<String>? = null
 )
 
 /** Espejo de RepuestoResponse: un botón del paso «Repuestos». */
@@ -54,15 +68,48 @@ internal fun ElementoDeConjuntoDto.repuestosCatalogo() = repuestos.orEmpty().fil
     )
 }
 
-/** Contenido de un conjunto para la caché, en el orden que llegó (con sus repuestos en JSON). */
+/**
+ * Las medidas que el teléfono sabe mostrar: sin las que llegan sin id, nombre o con un tipo desconocido (una
+ * versión nueva del backend), y una OPCION sin opciones no se puede llenar.
+ */
+internal fun ElementoDeConjuntoDto.medidasCatalogo() = medidas.orEmpty().mapNotNull { m ->
+    val tipo = m.tipo?.trim()?.uppercase()
+    val opciones = m.opciones.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (m.id == null || m.nombre.isNullOrBlank() || tipo !in TIPOS_MEDIDA) return@mapNotNull null
+    if (tipo == com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo.OPCION && opciones.isEmpty()) return@mapNotNull null
+    com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo(
+        id = m.id, nombre = m.nombre.trim(), tipo = tipo!!, unidad = m.unidad?.trim()?.takeIf { it.isNotEmpty() },
+        minimo = m.minimo, maximo = m.maximo, entero = m.entero == true, opciones = opciones
+    )
+}
+
+private val TIPOS_MEDIDA = setOf(
+    com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo.NUMERO,
+    com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo.SI_NO,
+    com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo.OPCION
+)
+
+/** Contenido de un conjunto para la caché, en el orden que llegó (con sus repuestos y medidas en JSON). */
 fun ItemCatalogoDto.elementosCache() = elementos.orEmpty().mapIndexed { i, e ->
     val repuestos = e.repuestosCatalogo()
+    val medidas = e.medidasCatalogo()
     com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ConjuntoElementoCacheEntity(
         conjuntoId = id, elementoId = e.id, nombre = e.nombre, pideDetalle = e.pideDetalle == true, orden = i,
         repuestosJson = if (repuestos.isEmpty()) "" else gsonRepuestos.toJson(repuestos),
-        vidaCompletoMeses = e.vidaUtilMeses, vidaCompletoHoras = e.vidaUtilHoras
+        vidaCompletoMeses = e.vidaUtilMeses, vidaCompletoHoras = e.vidaUtilHoras,
+        medidasJson = if (medidas.isEmpty()) "" else gsonRepuestos.toJson(medidas)
     )
 }
+
+/** Medidas guardadas en la caché ("" o JSON dañado = ninguna). Gson deja null lo que falta: se completa aquí. */
+fun medidasDeCache(json: String): List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo> =
+    if (json.isBlank()) emptyList()
+    else runCatching {
+        gsonRepuestos.fromJson(json, Array<com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo>::class.java)
+            .toList()
+            .filter { (it.nombre as String?) != null && (it.tipo as String?) != null }
+            .map { m -> m.copy(opciones = (m.opciones as List<String>?).orEmpty()) }
+    }.getOrDefault(emptyList())
 
 /** Repuestos guardados en la caché ("" o JSON dañado = ninguno). */
 fun repuestosDeCache(json: String): List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo> =

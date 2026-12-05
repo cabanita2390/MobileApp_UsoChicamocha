@@ -4,6 +4,7 @@ import android.net.Uri
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcado
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoOtro
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemRef
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor
 import com.google.gson.Gson
 
 /**
@@ -48,7 +49,12 @@ internal data class BorradorCaptura(
     val equipos: List<EquiposElegidos>? = null,
     val cambioRepuestos: Boolean? = null,
     val repuestos: List<RepuestoBorrador>? = null,
-    val horas: List<HorasBorrador>? = null
+    val horas: List<HorasBorrador>? = null,
+    /**
+     * Electromecánico (nulo en borradores anteriores): la respuesta a «¿Se intervino algún componente crítico?».
+     * Cuáles son críticos y lo escrito en las medidas (tal cual, aunque no cuadre) van dentro de [marcas].
+     */
+    val componenteCritico: Boolean? = null
 ) {
     data class EquiposElegidos(val conjuntoId: Long, val equipoIds: List<Long>)
 
@@ -103,7 +109,16 @@ internal data class BorradorCaptura(
             { EleccionRepuesto(it.repuestoId, it.completo, it.otro, it.cantidad.coerceIn(1, CANTIDAD_MAXIMA)) }
         ).mapValues { (_, l) -> l.distinctBy { it.clave } },
         horasEscritas = horas.orEmpty().associate { it.equipoId to it.texto },
-        horasConfirmadas = horas.orEmpty().filter { it.confirmada }.map { it.equipoId }.toSet()
+        horasConfirmadas = horas.orEmpty().filter { it.confirmada }.map { it.equipoId }.toSet(),
+        componenteCritico = componenteCritico == true,
+        criticos = marcas.orEmpty().filter { it.critico }.map { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) }.toSet(),
+        // Gson deja null "medidas" en borradores anteriores aunque el tipo diga que no.
+        medidasEscritas = marcas.orEmpty().mapNotNull { m ->
+            (m.medidas as List<MedidaValor?>?).orEmpty().filterNotNull()
+                .filter { (it.valor as String?) != null }
+                .takeIf { it.isNotEmpty() }
+                ?.let { l -> MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId) to l.associate { it.medidaId to it.valor } }
+        }.toMap()
     )
 
     fun aJson(): String = gson.toJson(this)
@@ -137,7 +152,9 @@ internal data class BorradorCaptura(
             conjuntoOtro = s.conjuntoOtro.takeIf { s.conjuntoOtroActivo },
             marcas = s.elementosMarcados.map {
                 ElementoMarcado(it.conjuntoId, it.elementoId, s.detallesElemento[it], it.equipoId,
-                    conHallazgo = it in s.problemas, hallazgoDetalle = s.detallesProblema[it])
+                    conHallazgo = it in s.problemas, hallazgoDetalle = s.detallesProblema[it],
+                    critico = it in s.criticos,
+                    medidas = s.medidasEscritas[it].orEmpty().map { (id, v) -> MedidaValor(id, v) })
             },
             otros = s.otrosElementosActivos.map { ElementoOtro(it, s.otrosElementos[it] ?: "") },
             sinConjunto = s.elementosSinConjunto,
@@ -146,7 +163,8 @@ internal data class BorradorCaptura(
             repuestos = s.repuestosElegidos.flatMap { (m, opciones) ->
                 opciones.map { el -> RepuestoBorrador(m.conjuntoId, m.elementoId, m.equipoId, el.repuestoId, el.completo, el.otro, el.cantidad) }
             },
-            horas = s.horasEscritas.map { (id, texto) -> HorasBorrador(id, texto, id in s.horasConfirmadas) }
+            horas = s.horasEscritas.map { (id, texto) -> HorasBorrador(id, texto, id in s.horasConfirmadas) },
+            componenteCritico = s.componenteCritico
         )
 
         fun desdeJson(json: String?): BorradorCaptura? =

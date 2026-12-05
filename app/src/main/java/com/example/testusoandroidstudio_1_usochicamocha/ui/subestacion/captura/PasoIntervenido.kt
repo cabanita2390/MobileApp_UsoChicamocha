@@ -159,7 +159,7 @@ internal fun PasoIntervenido(uiState: CapturaUiState, viewModel: CapturaViewMode
                 item(key = "cual_${conjunto.id}_$i") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         fila.forEach { e ->
-                            ChipEquipo(e.nombre, e.id in elegidos, Modifier.weight(1f)) { viewModel.onEquipoToggle(conjunto.id, e.id) }
+                            ChipEquipo(e.nombre, e.subsistemaNombre, e.id in elegidos, Modifier.weight(1f)) { viewModel.onEquipoToggle(conjunto.id, e.id) }
                         }
                         repeat(3 - fila.size) { Spacer(Modifier.weight(1f)) }
                     }
@@ -237,6 +237,15 @@ internal fun PasoIntervenido(uiState: CapturaUiState, viewModel: CapturaViewMode
                         )
                     }
                 }
+                // Lo que se mide en los marcados que lo piden (D13): opcional, por cada equipo.
+                conjunto.elementos.filter { it.medidas.isNotEmpty() && MarcaElemento(conjunto.id, it.id, g.equipoId) in uiState.elementosMarcados }.forEach { e ->
+                    item(key = "medidas_${llave}_${e.id}") {
+                        CamposMedidas(
+                            if (g.elegido) "${e.nombre} de ${g.titulo}" else e.nombre,
+                            MarcaElemento(conjunto.id, e.id, g.equipoId), e.medidas, uiState, viewModel
+                        )
+                    }
+                }
             }
             item(key = "otro_${conjunto.id}") {
                 BotonOtroElemento(
@@ -276,9 +285,9 @@ private fun PreguntaCual(titulo: String, ayuda: String, falta: Boolean) {
     }
 }
 
-/** Un equipo en «¿Cuál?»: botón grande, morado cuando está elegido. */
+/** Un equipo en «¿Cuál?»: botón grande, morado cuando está elegido; debajo su subsistema si es de una línea (D12). */
 @Composable
-private fun ChipEquipo(nombre: String, seleccionado: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ChipEquipo(nombre: String, subsistema: String?, seleccionado: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val forma = RoundedCornerShape(12.dp)
     Box(
         modifier
@@ -290,10 +299,18 @@ private fun ChipEquipo(nombre: String, seleccionado: Boolean, modifier: Modifier
             .padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            nombre, color = if (seleccionado) Color.White else SubestacionColors.TextPrimary,
-            fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, lineHeight = 16.sp, textAlign = TextAlign.Center
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                nombre, color = if (seleccionado) Color.White else SubestacionColors.TextPrimary,
+                fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, lineHeight = 16.sp, textAlign = TextAlign.Center
+            )
+            subsistema?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    it, color = if (seleccionado) Color.White.copy(alpha = 0.85f) else SubestacionColors.TextTertiary,
+                    fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.Center
+                )
+            }
+        }
     }
 }
 

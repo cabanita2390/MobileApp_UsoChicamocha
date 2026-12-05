@@ -43,7 +43,17 @@ data class ElementoMarcadoDto(
     @SerializedName("equipoId") val equipoId: Long? = null,
     /** Con hallazgo: aquí está el problema (V57); null = no (y en servidores anteriores se ignora). */
     @SerializedName("conHallazgo") val conHallazgo: Boolean? = null,
-    @SerializedName("hallazgoDetalle") val hallazgoDetalle: String? = null
+    @SerializedName("hallazgoDetalle") val hallazgoDetalle: String? = null,
+    /** Pregunta 21 (V59): componente crítico; null = no (y en servidores anteriores se ignora). */
+    @SerializedName("critico") val critico: Boolean? = null,
+    /** Lo medido en el elemento (D13); null = nada. */
+    @SerializedName("medidas") val medidas: List<MedidaValorDto>? = null
+)
+
+/** Espejo de MedidaValorRequest: número como texto, «SI» / «NO» o el texto exacto de la opción. */
+data class MedidaValorDto(
+    @SerializedName("medidaId") val medidaId: Long,
+    @SerializedName("valor") val valor: String
 )
 
 /** Espejo de RepuestoVisitaRequest: va repuestoId, elementoCompleto o repuestoOtro. */
@@ -72,7 +82,10 @@ data class ElementoOtroDto(
 fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcado.toDto() =
     ElementoMarcadoDto(
         conjuntoId = conjuntoId, elementoId = elementoId, detalle = detalle, equipoId = equipoId,
-        conHallazgo = conHallazgo.takeIf { it }, hallazgoDetalle = hallazgoDetalle.takeIf { conHallazgo }
+        conHallazgo = conHallazgo.takeIf { it }, hallazgoDetalle = hallazgoDetalle.takeIf { conHallazgo },
+        critico = critico.takeIf { it },
+        // Vacío = no se midió: no se manda.
+        medidas = medidas.filter { it.valor.isNotBlank() }.map { MedidaValorDto(it.medidaId, it.valor.trim()) }.takeIf { it.isNotEmpty() }
     )
 
 fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoOtro.toDto() =

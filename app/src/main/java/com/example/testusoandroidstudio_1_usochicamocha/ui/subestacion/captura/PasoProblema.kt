@@ -69,9 +69,9 @@ internal fun DondeProblema(uiState: CapturaUiState, viewModel: CapturaViewModel)
     }
 }
 
-/** Un elemento como casilla; marcado, lleva debajo su campo de texto. */
+/** Un elemento como casilla; marcado, lleva debajo su campo de texto (si tiene). También la usa «componente crítico». */
 @Composable
-private fun OpcionProblema(texto: String, marcada: Boolean, onClick: () -> Unit, debajo: @Composable () -> Unit) {
+internal fun OpcionProblema(texto: String, marcada: Boolean, onClick: () -> Unit, debajo: (@Composable () -> Unit)? = null) {
     val forma = RoundedCornerShape(12.dp)
     Column(
         Modifier
@@ -97,7 +97,7 @@ private fun OpcionProblema(texto: String, marcada: Boolean, onClick: () -> Unit,
             Spacer(Modifier.width(12.dp))
             Text(texto, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
         }
-        if (marcada) {
+        if (marcada && debajo != null) {
             Column(Modifier.fillMaxWidth().padding(12.dp, 0.dp, 12.dp, 12.dp)) { debajo() }
         }
     }

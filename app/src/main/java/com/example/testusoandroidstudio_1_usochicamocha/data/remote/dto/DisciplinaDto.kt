@@ -16,7 +16,9 @@ data class DisciplinaDto(
     @SerializedName("usaEquipos") val usaEquipos: Boolean?,
     @SerializedName("usaControles") val usaControles: Boolean?,
     /** Backend V55; null en backends anteriores. */
-    @SerializedName("usaRepuestos") val usaRepuestos: Boolean? = null
+    @SerializedName("usaRepuestos") val usaRepuestos: Boolean? = null,
+    /** Backend V59 (pregunta 21); null en backends anteriores. */
+    @SerializedName("usaCriticos") val usaCriticos: Boolean? = null
 )
 
 /** null (con aviso en el log) si le falta el código o el nombre: no se inventa una disciplina. */
@@ -35,6 +37,7 @@ fun DisciplinaDto.toEntity(): DisciplinaCacheEntity? {
         usaElementos = usaElementos == true,
         usaEquipos = usaEquipos == true,
         usaControles = usaControles == true,
-        usaRepuestos = usaRepuestos == true
+        usaRepuestos = usaRepuestos == true,
+        usaCriticos = usaCriticos == true
     )
 }

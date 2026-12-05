@@ -13,10 +13,19 @@ data class EquipoDto(
     @SerializedName("orden") val orden: Int? = null,
     @SerializedName("activo") val activo: Boolean? = null,
     @SerializedName("ultimaLecturaHoras") val ultimaLecturaHoras: Int? = null,
-    @SerializedName("ultimaLecturaFecha") val ultimaLecturaFecha: String? = null
+    @SerializedName("ultimaLecturaFecha") val ultimaLecturaFecha: String? = null,
+    /** Backend V59 (D10): todos los conjuntos donde aparece, el de origen incluido; null en backends anteriores. */
+    @SerializedName("conjuntoIds") val conjuntoIds: List<Long>? = null,
+    /** Backend V59 (D12): subsistema o línea de bombeo; null si no es de una línea. */
+    @SerializedName("subsistemaId") val subsistemaId: Long? = null,
+    @SerializedName("subsistemaNombre") val subsistemaNombre: String? = null
 )
 
 fun EquipoDto.toEntity() = EquipoCacheEntity(
     id = id, estacionId = estacionId, conjuntoId = conjuntoId, nombre = nombre, llevaHoras = llevaHoras == true,
-    orden = orden ?: 0, ultimaLecturaHoras = ultimaLecturaHoras, ultimaLecturaFecha = ultimaLecturaFecha
+    orden = orden ?: 0, ultimaLecturaHoras = ultimaLecturaHoras, ultimaLecturaFecha = ultimaLecturaFecha,
+    // Un backend anterior no manda la lista: queda solo el de origen.
+    conjuntoIds = (conjuntoIds.orEmpty() + conjuntoId).distinct().joinToString(","),
+    subsistemaId = subsistemaId,
+    subsistemaNombre = subsistemaNombre?.trim()?.takeIf { it.isNotEmpty() }
 )

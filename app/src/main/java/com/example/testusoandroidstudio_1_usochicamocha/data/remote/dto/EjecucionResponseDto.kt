@@ -7,6 +7,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EjecucionDe
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EvidenciaDetalle
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemRef
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaDetalle
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaDetalle
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoDetalle
 import com.google.gson.annotations.SerializedName
 
@@ -69,8 +70,23 @@ data class ItemRefDto(
     @SerializedName("equipoNombre") val equipoNombre: String? = null,
     /** Solo elementos (backend V57): aquí se encontró el problema de la visita. */
     @SerializedName("conHallazgo") val conHallazgo: Boolean? = null,
-    @SerializedName("hallazgoDetalle") val hallazgoDetalle: String? = null
+    @SerializedName("hallazgoDetalle") val hallazgoDetalle: String? = null,
+    /** Solo elementos (backend V59): componente crítico y lo medido. */
+    @SerializedName("critico") val critico: Boolean? = null,
+    @SerializedName("medidas") val medidas: List<MedidaValorResponseDto>? = null
 )
+
+/** Espejo de MedidaValorResponse: valor normalizado («0.12», «SI» / «NO», texto de la opción). */
+data class MedidaValorResponseDto(
+    @SerializedName("medidaId") val medidaId: Long?,
+    @SerializedName("nombre") val nombre: String?,
+    @SerializedName("unidad") val unidad: String? = null,
+    @SerializedName("valor") val valor: String?
+)
+
+/** Las medidas que traen id y valor (detalles cacheados antes de V59 no traen la lista: Gson la deja en null). */
+internal fun ItemRefDto.medidasValidas(): List<MedidaValorResponseDto> =
+    (medidas as List<MedidaValorResponseDto?>?).orEmpty().filterNotNull().filter { it.medidaId != null && !it.valor.isNullOrBlank() }
 
 /** Espejo de RepuestoVisitaResponse. */
 data class RepuestoVisitaResponseDto(
@@ -135,7 +151,14 @@ fun EjecucionResponseDto.toEntity(localId: Int): EjecucionEntity {
         elementoOtro = elementoOtro,
         elementosMarcadosJson = com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.marcasAJson(
             elementos.orEmpty().mapNotNull { e ->
-                e.conjuntoId?.let { com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcado(it, e.id, e.detalle, e.equipoId) }
+                e.conjuntoId?.let {
+                    com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcado(
+                        it, e.id, e.detalle, e.equipoId, conHallazgo = e.conHallazgo == true, hallazgoDetalle = e.hallazgoDetalle,
+                        critico = e.critico == true, medidas = e.medidasValidas().map { m ->
+                            com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor(m.medidaId!!, m.valor!!)
+                        }
+                    )
+                }
             }
         ),
         repuestosJson = com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.repuestosAJson(
@@ -181,7 +204,11 @@ fun EjecucionResponseDto.toDomain(): EjecucionDetalle {
         deOrden = orden != null,
         conjuntos = conjuntos.orEmpty().map { ItemRef(it.id, it.nombre) },
         elementos = elementos.orEmpty().map {
-            ItemRef(it.id, it.nombre, it.conjuntoId, it.detalle, it.equipoId, it.equipoNombre, it.conHallazgo == true, it.hallazgoDetalle)
+            ItemRef(
+                it.id, it.nombre, it.conjuntoId, it.detalle, it.equipoId, it.equipoNombre, it.conHallazgo == true, it.hallazgoDetalle,
+                critico = it.critico == true,
+                medidas = it.medidasValidas().map { m -> MedidaDetalle(m.medidaId!!, m.nombre?.takeIf { n -> n.isNotBlank() } ?: "Medida", m.unidad, m.valor!!) }
+            )
         },
         conjuntoOtro = conjuntoOtro,
         elementoOtro = elementoOtro,

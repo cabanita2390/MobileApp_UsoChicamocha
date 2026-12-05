@@ -245,6 +245,7 @@ fun CapturaScreen(
                             uiState.conjuntoObligatorio && !uiState.hayConjunto -> "Marca al menos un conjunto"
                             uiState.conjuntosSinElegir.isNotEmpty() ->
                                 "Elige cuál ${nombreDeLosEquipos(uiState.equiposDe(uiState.conjuntosSinElegir.first().id))}"
+                            uiState.medidasConError.isNotEmpty() -> "Corrige la medida en rojo"
                             uiState.totalIntervenido == 0 -> "Continuar sin marcar"
                             else -> "Continuar · ${uiState.totalIntervenido} ${if (uiState.totalIntervenido == 1) "marcado" else "marcados"}"
                         }
@@ -1039,6 +1040,8 @@ private fun PasoResultado(uiState: CapturaUiState, viewModel: CapturaViewModel) 
         }
         // Con hallazgo: dónde está el problema, sobre lo que marcó en «¿Qué se intervino?».
         item { DondeProblema(uiState, viewModel) }
+        // Pregunta 21 (las disciplinas que la usan): aparte del resultado, también en Conforme.
+        item { ComponenteCritico(uiState, viewModel) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

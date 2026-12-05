@@ -20,5 +20,7 @@ data class ConjuntoElementoCacheEntity(
     @ColumnInfo(defaultValue = "") val repuestosJson: String = "",
     /** Cada cuánto se cambia el elemento entero («Se cambió completo», backend V58; Room 60); null si no aplica. */
     val vidaCompletoMeses: Int? = null,
-    val vidaCompletoHoras: Int? = null
+    val vidaCompletoHoras: Int? = null,
+    /** Lo que se mide al marcarlo (D13, backend V59; Room 62), en JSON ("" = nada o caché anterior). */
+    @ColumnInfo(defaultValue = "") val medidasJson: String = ""
 )

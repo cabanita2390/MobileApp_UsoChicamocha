@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo
@@ -17,10 +18,19 @@ data class EquipoCacheEntity(
     val llevaHoras: Boolean,
     val orden: Int,
     val ultimaLecturaHoras: Int? = null,
-    val ultimaLecturaFecha: String? = null
+    val ultimaLecturaFecha: String? = null,
+    /**
+     * Todos los conjuntos donde aparece, separados por coma (D10, Room 62): el mismo motor en «Motores» de
+     * Eléctrico y en «Motor» de Electromecánico. "" = caché anterior: solo el de origen ([conjuntoId]).
+     */
+    @ColumnInfo(defaultValue = "") val conjuntoIds: String = "",
+    /** Subsistema o línea de bombeo (D12, Room 62); null si no es de una línea. */
+    val subsistemaId: Long? = null,
+    val subsistemaNombre: String? = null
 )
 
 fun EquipoCacheEntity.toDomain() = EquipoCatalogo(
     id = id, estacionId = estacionId, conjuntoId = conjuntoId, nombre = nombre, llevaHoras = llevaHoras,
-    orden = orden, ultimaLecturaHoras = ultimaLecturaHoras, ultimaLecturaFecha = ultimaLecturaFecha
+    orden = orden, ultimaLecturaHoras = ultimaLecturaHoras, ultimaLecturaFecha = ultimaLecturaFecha,
+    conjuntoIds = idsDeCsv(conjuntoIds), subsistemaId = subsistemaId, subsistemaNombre = subsistemaNombre
 )

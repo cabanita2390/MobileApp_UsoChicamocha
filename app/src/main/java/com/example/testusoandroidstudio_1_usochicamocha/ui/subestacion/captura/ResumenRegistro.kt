@@ -50,7 +50,11 @@ data class ResumenLinea(
     val problema: Boolean = false,
     /** Lo que el operario le encontró (opcional). */
     val queSeEncontro: String? = null,
-    val repuestos: List<String> = emptyList()
+    val repuestos: List<String> = emptyList(),
+    /** Lo medido, legible: «Desalineación horizontal inicial 0.12 mm · Pata coja Sí»; null si nada. */
+    val medidas: String? = null,
+    /** Componente crítico (pregunta 21). */
+    val critico: Boolean = false
 )
 
 /** Un equipo (o conjunto) con lo marcado en él y sus horas; [aviso] cuando falta algo por decir. */
@@ -91,7 +95,9 @@ internal fun resumenPorEquipo(s: CapturaUiState): List<ResumenEquipo> {
                 nombre = if (m.detalle != null) "$nombre (${m.detalle})" else nombre,
                 problema = m.conHallazgo,
                 queSeEncontro = m.hallazgoDetalle,
-                repuestos = repuestos[MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId)].orEmpty().map(::textoRepuesto)
+                repuestos = repuestos[MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId)].orEmpty().map(::textoRepuesto),
+                medidas = textoMedidas(s, MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId), m.medidas),
+                critico = m.critico
             )
         } + listOfNotNull(otros[c.id]?.takeIf { ultimoDelConjunto }?.let { ResumenLinea(it) })
         ResumenEquipo(g.titulo, g.equipoId?.let { horas[it] }?.let { "${miles(it)} h" }, lineas)
@@ -102,6 +108,21 @@ internal fun resumenPorEquipo(s: CapturaUiState): List<ResumenEquipo> {
     val sinConjunto = s.elementosSinConjunto.takeIf { it.isNotEmpty() }
         ?.let { l -> ResumenEquipo("Sin conjunto", lineas = l.map { ResumenLinea(it.nombre) }) }
     return porEquipo + sinElegir + listOfNotNull(otroConjunto, sinConjunto)
+}
+
+/** Las medidas de un elemento en una línea, con el nombre y la unidad del catálogo (o de la visita que se edita). */
+private fun textoMedidas(
+    s: CapturaUiState,
+    marca: MarcaElemento,
+    medidas: List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor>
+): String? {
+    if (medidas.isEmpty()) return null
+    val catalogo = s.medidasDe(marca).associateBy { it.id }
+    return medidas.joinToString(" · ") { v ->
+        val c = catalogo[v.medidaId]
+        val visita = s.medidasVisita[v.medidaId]
+        textoMedida(c?.nombre ?: visita?.nombre ?: "Medida", c?.unidad ?: visita?.unidad, v.valor)
+    }
 }
 
 /** De dónde sale el registro, con el mismo vocabulario que la web (lo decide la cita o la orden). */
@@ -214,7 +235,13 @@ private fun BloqueEquipo(e: ResumenEquipo) {
                 )
                 Spacer(Modifier.width(7.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(l.nombre, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, lineHeight = 16.sp)
+                    Text(
+                        l.nombre + if (l.critico) " · crítico" else "",
+                        color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, lineHeight = 16.sp
+                    )
+                    l.medidas?.let {
+                        Text(it, color = SubestacionColors.TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp)
+                    }
                     if (l.problema) {
                         Text(
                             "Problema" + (l.queSeEncontro?.let { ": $it" } ?: " aquí"),

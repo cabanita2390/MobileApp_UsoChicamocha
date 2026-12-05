@@ -81,7 +81,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ConjuntoElementoCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class
     ],
-    version = 61,
+    version = 62,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1023,6 +1023,22 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_60_61 = object : Migration(60, 61) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("ALTER TABLE `mant_ejecucion_no_programada_cache` ADD COLUMN `disciplina` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * Electromecánico (backend V59): los conjuntos de cada equipo (D10, el mismo motor en Eléctrico y en
+         * Electromecánico) y su subsistema (D12); las medidas de cada elemento (D13); y si la disciplina pregunta
+         * por componentes críticos (pregunta 21). Todo se llena con la próxima descarga del catálogo. Lo encolado
+         * no cambia de columnas: el crítico y las medidas viajan dentro de `elementosMarcadosJson`.
+         */
+        val MIGRATION_61_62 = object : Migration(61, 62) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `conjuntoIds` TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `subsistemaId` INTEGER")
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `subsistemaNombre` TEXT")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `medidasJson` TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE `mant_disciplina_cache` ADD COLUMN `usaCriticos` INTEGER NOT NULL DEFAULT 0")
             }
         }
 

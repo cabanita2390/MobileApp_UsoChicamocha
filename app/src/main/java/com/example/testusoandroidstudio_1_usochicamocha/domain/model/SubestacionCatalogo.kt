@@ -50,7 +50,40 @@ data class ElementoDeConjunto(
     val repuestos: List<RepuestoCatalogo> = emptyList(),
     /** Cada cuánto se cambia el elemento entero («Se cambió completo»); null si no aplica. */
     val vidaCompletoMeses: Int? = null,
-    val vidaCompletoHoras: Int? = null
+    val vidaCompletoHoras: Int? = null,
+    /** Lo que se mide al marcarlo (D13, backend V59), en su orden; definido en Configuración (web). */
+    val medidas: List<MedidaCatalogo> = emptyList()
+)
+
+/**
+ * Una medida de un elemento (D13): número con unidad y rango, Sí / No, o una opción. Todas opcionales;
+ * el tipo, la unidad, el rango y las opciones vienen del backend, nunca escritos en la app.
+ */
+data class MedidaCatalogo(
+    val id: Long,
+    val nombre: String,
+    /** [NUMERO], [SI_NO] u [OPCION]. */
+    val tipo: String,
+    val unidad: String? = null,
+    val minimo: java.math.BigDecimal? = null,
+    val maximo: java.math.BigDecimal? = null,
+    val entero: Boolean = false,
+    val opciones: List<String> = emptyList()
+) {
+    companion object {
+        const val NUMERO = "NUMERO"
+        const val SI_NO = "SI_NO"
+        const val OPCION = "OPCION"
+        /** Valores de una medida Sí / No, como los guarda el backend. */
+        const val SI = "SI"
+        const val NO = "NO"
+    }
+}
+
+/** Lo medido en un elemento de la visita: el valor ya normalizado (número con punto, SI / NO o el texto de la opción). */
+data class MedidaValor(
+    val medidaId: Long,
+    val valor: String
 )
 
 /** Un repuesto de un elemento, con cada cuánto se cambia (en meses o en horas, o ninguno). */
@@ -73,13 +106,29 @@ data class RepuestoCatalogo(
 data class EquipoCatalogo(
     val id: Long,
     val estacionId: Long,
+    /** Conjunto de origen. */
     val conjuntoId: Long,
     val nombre: String,
     val llevaHoras: Boolean = false,
     val orden: Int = 0,
     val ultimaLecturaHoras: Int? = null,
-    val ultimaLecturaFecha: String? = null
-)
+    val ultimaLecturaFecha: String? = null,
+    /**
+     * Todos los conjuntos donde aparece, el de origen incluido (D10, backend V59): el Motor 1 está en
+     * «Motores» de Eléctrico y en «Motor» de Electromecánico. Vacío en caché anterior a Room 62.
+     */
+    val conjuntoIds: List<Long> = emptyList(),
+    /** Subsistema o línea de bombeo (D12); null si el equipo no es de una línea. */
+    val subsistemaId: Long? = null,
+    val subsistemaNombre: String? = null
+) {
+    /** Aparece en ese conjunto (con caché vieja, sin [conjuntoIds], solo en el de origen). */
+    fun estaEn(conjunto: Long): Boolean = if (conjuntoIds.isEmpty()) conjuntoId == conjunto else conjunto in conjuntoIds
+
+    /** «Motor eléctrico 1 · Subsistema 1», o solo el nombre si no es de una línea. */
+    val nombreConSubsistema: String
+        get() = subsistemaNombre?.trim()?.takeIf { it.isNotEmpty() }?.let { "$nombre · $it" } ?: nombre
+}
 
 /**
  * Un elemento marcado en la visita, dentro de su conjunto, con el texto si lo pide. [equipoId] dice en
@@ -93,7 +142,11 @@ data class ElementoMarcado(
     /** Visita con hallazgo: aquí se encontró el problema (backend V57). */
     val conHallazgo: Boolean = false,
     /** Lo que el operario le encontró (opcional). */
-    val hallazgoDetalle: String? = null
+    val hallazgoDetalle: String? = null,
+    /** Pregunta 21: es un componente crítico (backend V59; solo en disciplinas con usaCriticos). */
+    val critico: Boolean = false,
+    /** Lo medido en el elemento (D13); vacío = nada. */
+    val medidas: List<MedidaValor> = emptyList()
 )
 
 /**

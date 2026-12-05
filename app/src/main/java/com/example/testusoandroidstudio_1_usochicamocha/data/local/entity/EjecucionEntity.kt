@@ -59,9 +59,15 @@ fun marcasAJson(marcas: List<ElementoMarcado>): String = if (marcas.isEmpty()) "
 
 fun otrosAJson(otros: List<ElementoOtro>): String = if (otros.isEmpty()) "" else gsonMarcas.toJson(otros)
 
+// Lo encolado antes de Room 62 no trae "medidas" (Gson la deja en null aunque el tipo diga que no) ni
+// "critico" (queda en false): se completa aquí para que la cola vieja se siga enviando igual.
 internal fun marcasDeJson(json: String): List<ElementoMarcado> =
     if (json.isBlank()) emptyList()
-    else runCatching { gsonMarcas.fromJson(json, Array<ElementoMarcado>::class.java).toList() }.getOrDefault(emptyList())
+    else runCatching {
+        gsonMarcas.fromJson(json, Array<ElementoMarcado>::class.java).toList().map { m ->
+            m.copy(medidas = (m.medidas as List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor>?).orEmpty())
+        }
+    }.getOrDefault(emptyList())
 
 internal fun otrosDeJson(json: String): List<ElementoOtro> =
     if (json.isBlank()) emptyList()

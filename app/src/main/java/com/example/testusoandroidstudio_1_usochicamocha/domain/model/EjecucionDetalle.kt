@@ -76,7 +76,20 @@ data class ItemRef(
     val equipoNombre: String? = null,
     /** Aquí se encontró el problema de la visita (V57). */
     val conHallazgo: Boolean = false,
-    val hallazgoDetalle: String? = null
+    val hallazgoDetalle: String? = null,
+    /** Pregunta 21: componente crítico (V59). */
+    val critico: Boolean = false,
+    /** Lo medido en el elemento (D13), en el orden de la medida. */
+    val medidas: List<MedidaDetalle> = emptyList()
+)
+
+/** Una medida de un elemento en la visita, con el nombre y la unidad como estaban al registrarla. */
+data class MedidaDetalle(
+    val medidaId: Long,
+    val nombre: String,
+    val unidad: String? = null,
+    /** Normalizado por el servidor: «0.12», «SI» / «NO» o el texto de la opción. */
+    val valor: String
 )
 
 data class EvidenciaDetalle(

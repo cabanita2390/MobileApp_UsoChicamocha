@@ -24,7 +24,9 @@ data class Disciplina(
     val usaEquipos: Boolean,
     val usaControles: Boolean,
     /** La visita tiene el paso «Repuestos» (y las horas de los equipos con horómetro). */
-    val usaRepuestos: Boolean = false
+    val usaRepuestos: Boolean = false,
+    /** El paso Resultado pregunta «¿Se intervino algún componente crítico?» (pregunta 21, backend V59). */
+    val usaCriticos: Boolean = false
 ) {
     val usaConjuntos: Boolean get() = conjuntos == CONJUNTOS_OPCIONAL || conjuntos == CONJUNTOS_OBLIGATORIO
 
@@ -49,6 +51,9 @@ fun List<Disciplina>.usaIntervenido(codigo: String?): Boolean = de(codigo)?.usaI
 
 /** Su formulario tiene el paso «Repuestos». */
 fun List<Disciplina>.usaRepuestos(codigo: String?): Boolean = de(codigo)?.usaRepuestos == true
+
+/** El paso Resultado pregunta si se intervino un componente crítico. */
+fun List<Disciplina>.usaCriticos(codigo: String?): Boolean = de(codigo)?.usaCriticos == true
 
 /** Lo que se marca va a un equipo de la estación (Motor 3), no solo al conjunto. */
 fun List<Disciplina>.usaEquipos(codigo: String?): Boolean = de(codigo)?.usaEquipos == true

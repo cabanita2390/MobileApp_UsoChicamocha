@@ -197,7 +197,12 @@ private fun DetalleContenido(d: EjecucionDetalle, disciplinas: List<Disciplina>,
                     val etiqueta = { e: com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemRef ->
                         (if (e.detalle.isNullOrBlank()) e.nombre else "${e.nombre}: ${e.detalle}") +
                             // Con hallazgo: aquí estaba el problema (y lo que le encontraron).
-                            (if (e.conHallazgo) " (problema${e.hallazgoDetalle?.let { ": $it" }.orEmpty()})" else "")
+                            (if (e.conHallazgo) " (problema${e.hallazgoDetalle?.let { ": $it" }.orEmpty()})" else "") +
+                            // Electromecánico: componente crítico y lo medido («Pata coja Sí»).
+                            (if (e.critico) " · crítico" else "") +
+                            (if (e.medidas.isEmpty()) "" else " — " + e.medidas.joinToString(" · ") {
+                                com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.textoMedida(it.nombre, it.unidad, it.valor)
+                            })
                     }
                     val sueltos = d.elementos.filter { e -> e.conjuntoId == null || d.conjuntos.none { it.id == e.conjuntoId } }
                         .map(etiqueta) + listOfNotNull(d.elementoOtro?.takeIf { it.isNotBlank() }?.let { "Otro: $it" })

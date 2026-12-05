@@ -30,7 +30,7 @@ class AppDatabaseMigrationTest {
     private val nombreDb = "migracion_test.db"
 
     private companion object {
-        const val VERSION_ACTUAL = 59
+        const val VERSION_ACTUAL = 62
     }
 
     @Before
@@ -46,7 +46,7 @@ class AppDatabaseMigrationTest {
     private fun migracionesDesde(version: Int) = listOf(
         AppDatabase.MIGRATION_53_54, AppDatabase.MIGRATION_54_55, AppDatabase.MIGRATION_55_56,
         AppDatabase.MIGRATION_56_57, AppDatabase.MIGRATION_57_58, AppDatabase.MIGRATION_58_59,
-        AppDatabase.MIGRATION_59_60, AppDatabase.MIGRATION_60_61
+        AppDatabase.MIGRATION_59_60, AppDatabase.MIGRATION_60_61, AppDatabase.MIGRATION_61_62
     ).filter { it.startVersion >= version }.toTypedArray()
 
     private fun crearBaseEnVersion(version: Int): SQLiteDatabase {
@@ -285,6 +285,61 @@ class AppDatabaseMigrationTest {
             assertEquals(emptyList<Any>(), pendiente.repuestos)
             assertEquals(emptyList<Any>(), pendiente.lecturasHoras)
             assertEquals(null, pendiente.elementosMarcados.single().equipoId)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_61_a_62_conserva_la_cola_y_el_cache_sin_medidas_ni_criticos() {
+        crearBaseEnVersion(61).apply {
+            execSQL(
+                "INSERT INTO pending_mant_ejecucion (uuidCliente, fecha, mesEjecucion, semanaEjecucion, estacionId, estacionNombre, " +
+                    "tipoMantenimiento, tipoActividad, esProgramada, resultado, observaciones, isSynced, isSyncing, syncFallido, " +
+                    "disciplina, conjuntoIds, elementoIds, elementosMarcadosJson, elementosOtrosJson, repuestosJson, lecturasHorasJson) VALUES " +
+                    "('u-2', '2026-12-02', 12, 1, 5, 'Ayalas', 'PREVENTIVO', 'INSPECCION', 0, 'CON_HALLAZGOS', 'Ruido', 0, 0, 0, " +
+                    "'ELECTRICO', '8', '', '[{\"conjuntoId\":8,\"elementoId\":31,\"equipoId\":5,\"conHallazgo\":true}]', '', '', '')"
+            )
+            execSQL(
+                "INSERT INTO mant_equipo_cache (id, estacionId, conjuntoId, nombre, llevaHoras, orden) " +
+                    "VALUES (5, 5, 8, 'Motor eléctrico 1', 1, 1)"
+            )
+            execSQL(
+                "INSERT INTO mant_conjunto_elemento_cache (conjuntoId, elementoId, nombre, pideDetalle, orden, repuestosJson) " +
+                    "VALUES (8, 31, 'Borneras de potencia', 0, 0, '')"
+            )
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(61))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase // aquí corre la migración y la validación del esquema
+            assertEquals(VERSION_ACTUAL, sqlite.version)
+            sqlite.query("SELECT conjuntoIds, subsistemaId, subsistemaNombre FROM mant_equipo_cache WHERE id = 5").use { c ->
+                c.moveToFirst()
+                assertEquals("", c.getString(0))
+                assertTrue(c.isNull(1))
+                assertTrue(c.isNull(2))
+            }
+            sqlite.query("SELECT medidasJson FROM mant_conjunto_elemento_cache").use { c ->
+                c.moveToFirst()
+                assertEquals("", c.getString(0))
+            }
+            sqlite.query("SELECT usaCriticos FROM mant_disciplina_cache").use { c ->
+                while (c.moveToNext()) assertEquals(0, c.getInt(0))
+            }
+            // Un equipo de antes queda en su conjunto de origen hasta la próxima descarga.
+            val equipo = kotlinx.coroutines.runBlocking { db.equipoCacheDao().getAllFlow().first() }.single().toDomain()
+            assertTrue(equipo.estaEn(8L))
+            // Lo que estaba en cola se lee y se envía igual: sin crítico ni medidas.
+            val pendiente = kotlinx.coroutines.runBlocking { db.ejecucionDao().getPendingFlow().first() }.single().toDomain()
+            val marca = pendiente.elementosMarcados.single()
+            assertTrue(marca.conHallazgo)
+            assertEquals(false, marca.critico)
+            assertEquals(emptyList<Any>(), marca.medidas)
         } finally {
             db.close()
         }
