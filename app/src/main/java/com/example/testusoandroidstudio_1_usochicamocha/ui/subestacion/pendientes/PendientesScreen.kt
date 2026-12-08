@@ -26,6 +26,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStat
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.CitaUi
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.EstadoCita
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_EN_COLA
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_NO_ENVIADA
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.etiquetaDeEstado
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.mensajeCapturaEnDesarrollo
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDisciplina
@@ -252,7 +253,7 @@ private fun PendienteRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: ()
             ) {
                 val meta = when (citaUi.estado) {
                     EstadoCita.EJECUTADA -> if (citaUi.cita.enCola) "Guardado · en cola de envío" else "Registro completo"
-                    else -> "${citaUi.cita.mes}/${citaUi.cita.anio}"
+                    else -> if (citaUi.cita.noEnviada) MENSAJE_NO_ENVIADA else "${citaUi.cita.mes}/${citaUi.cita.anio}"
                 }
                 SubestacionType.CardMeta(meta)
                 val soloConsulta = !capturaHabilitada && citaUi.estado != EstadoCita.EJECUTADA

@@ -50,7 +50,13 @@ data class EjecucionEntity(
     /** Repuestos cambiados, en JSON ("" = ninguno o registro anterior a Room 59). */
     @ColumnInfo(defaultValue = "") val repuestosJson: String = "",
     /** Horas leídas por equipo, en JSON ("" = ninguna). */
-    @ColumnInfo(defaultValue = "") val lecturasHorasJson: String = ""
+    @ColumnInfo(defaultValue = "") val lecturasHorasJson: String = "",
+    /** Motivo con el que el servidor rechazó el registro (null = no lo ha rechazado). */
+    val errorServidor: String? = null,
+    /** El servidor lo rechazó (4xx): ya no se reintenta solo; la Cola deja reintentarlo o descartarlo. */
+    @ColumnInfo(defaultValue = "0") val rechazado: Boolean = false,
+    /** El técnico lo descartó desde la Cola: ya no se envía ni se muestra (borrado lógico, nunca DELETE). */
+    @ColumnInfo(defaultValue = "0") val descartado: Boolean = false
 )
 
 private val gsonMarcas = com.google.gson.Gson()
@@ -128,6 +134,8 @@ fun EjecucionEntity.toDomain(): Ejecucion {
         elementosMarcados = marcasDeJson(elementosMarcadosJson),
         elementosOtros = otrosDeJson(elementosOtrosJson),
         repuestos = repuestosDeJson(repuestosJson),
-        lecturasHoras = lecturasDeJson(lecturasHorasJson)
+        lecturasHoras = lecturasDeJson(lecturasHorasJson),
+        errorServidor = errorServidor,
+        rechazado = rechazado
     )
 }

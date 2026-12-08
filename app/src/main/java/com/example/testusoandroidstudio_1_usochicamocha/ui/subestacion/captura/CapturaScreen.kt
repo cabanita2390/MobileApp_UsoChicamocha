@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +48,7 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ActividadCatalogo
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.linea
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.etiquetaDeEstado
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDisciplina
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreMes
@@ -99,7 +101,8 @@ fun CapturaScreen(
     var confirmarSalida by remember { mutableStateOf(false) }
     val volverOSalir: () -> Unit = {
         if (!viewModel.onAnterior()) {
-            if (uiState.tieneDatosCapturados) confirmarSalida = true else onNavigateBack()
+            if (uiState.tieneDatosCapturados) confirmarSalida = true
+            else { viewModel.descartarBorrador(); onNavigateBack() }
         }
     }
     BackHandler(enabled = !uiState.saveCompleted) { volverOSalir() }
@@ -109,12 +112,37 @@ fun CapturaScreen(
             title = { Text("¿Salir sin guardar?") },
             text = { Text("Se perderá lo que llevas de este registro.") },
             confirmButton = {
-                TextButton(onClick = { confirmarSalida = false; onNavigateBack() }) { Text("Salir sin guardar") }
+                TextButton(onClick = { confirmarSalida = false; viewModel.descartarBorrador(); onNavigateBack() }) { Text("Salir sin guardar") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmarSalida = false }) { Text("Seguir aquí") }
             }
         )
+    }
+
+    // Quedó un registro sin terminar de esta misma cita, orden o captura libre (guardado en el teléfono).
+    if (uiState.ofrecerBorrador && !uiState.saveCompleted) {
+        AlertDialog(
+            onDismissRequest = {}, // hay que elegir: no se descarta por tocar fuera
+            title = { Text("Tienes un registro sin terminar") },
+            text = { Text("¿Continuar?") },
+            confirmButton = {
+                TextButton(onClick = { viewModel.continuarBorrador() }) { Text("Continuar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.empezarDeNuevo() }) { Text("Empezar de nuevo") }
+            }
+        )
+    }
+
+    // Al pasar a segundo plano (otra app, bloquear pantalla) se guarda lo que lleva en el teléfono.
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) viewModel.persistirBorrador()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(programacionId) {
@@ -147,7 +175,9 @@ fun CapturaScreen(
         contract = ActivityResultContracts.GetContent(),
         onResult = { uri: Uri? -> uri?.let { viewModel.onFotoSeleccionada(it) } }
     )
-    var tempImageUri by remember { mutableStateOf<Uri?>(null) }
+    // rememberSaveable: si el sistema mata el proceso mientras la cámara está abierta, al volver se
+    // sabe dónde quedó la foto (Uri es Parcelable y se guarda sola en el Bundle).
+    var tempImageUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
         onResult = { success -> if (success) tempImageUri?.let { viewModel.onFotoSeleccionada(it) } }
@@ -995,6 +1025,15 @@ private fun OrdenInstrucciones(orden: com.example.testusoandroidstudio_1_usochic
             Text(orden.instrucciones, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, modifier = Modifier.padding(top = 3.dp))
             Text("HALLAZGO DEL ${fechaDiaMes(orden.hallazgoFecha)}", color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 8.5.sp, letterSpacing = 0.6.sp, modifier = Modifier.padding(top = 8.dp))
             Text(orden.hallazgoObservaciones, color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Medium, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
+            if (orden.dondeProblema.isNotEmpty()) {
+                Text("DÓNDE ESTÁ EL PROBLEMA", color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 8.5.sp, letterSpacing = 0.6.sp, modifier = Modifier.padding(top = 8.dp))
+                orden.dondeProblema.forEach { p ->
+                    Text(
+                        p.linea(), color = SubestacionColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -1048,7 +1087,7 @@ private fun PasoResultado(uiState: CapturaUiState, viewModel: CapturaViewModel) 
                     SubestacionType.SectionLabel("Observaciones")
                     Text("${uiState.observaciones.length}/500", color = SubestacionColors.TextQuaternary, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                 }
-                Text(
+                if (uiState.observacionesRapidas.isNotEmpty()) Text(
                     uiState.observacionesRapidasTitulo,
                     color = SubestacionColors.TextQuaternary, fontWeight = FontWeight.SemiBold,
                     fontSize = 10.5.sp, letterSpacing = 0.5.sp

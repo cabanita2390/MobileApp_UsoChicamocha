@@ -206,6 +206,8 @@ data class CitaProgramada(
     val ejecucionId: Long? = null,
     /** Registrada en este equipo pero todavía en la cola de envío (sin id del servidor). */
     val enCola: Boolean = false,
+    /** Registrada en este equipo pero el servidor la rechazó: sigue sin cumplir y la Cola dice por qué. */
+    val noEnviada: Boolean = false,
     /** Código de la disciplina (CIVIL, ELECTRICO, ELECTROMECANICO). */
     val disciplina: String = "CIVIL"
 )

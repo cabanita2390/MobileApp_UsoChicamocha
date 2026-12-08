@@ -406,18 +406,39 @@ class SyncDataWorker @AssistedInject constructor(
                             Log.w("SyncDataWorker", "⚠️ [$workId] Could not refresh substation ejecuciones no programadas cache", e)
                         }
                     } else {
-                        // Por defecto: sincroniza todo (MASTER_DATA o ALL_DATA)
-                        withTimeout(270000) {
-                            syncMachinesUseCase()
-                            syncOilsUseCase()
-                            syncMotosUseCase()
-                            syncUbicacionesUseCase()
-                            syncVehiclesCatalogUseCase()
-                            vehiculoRepository.syncAllVehiclesDocuments()
-                            syncDocumentosUseCase() // Moto documents
-                            sincronizarCatalogosSubestacionUseCase()
+                        // Por defecto: sincroniza todo (MASTER_DATA o ALL_DATA). La flota y el catálogo de
+                        // estaciones van por separado, cada uno con su tiempo: antes compartían 270 s y, si
+                        // máquinas/vehículos/documentos tardaban o fallaban, el catálogo de estaciones no se bajaba.
+                        try {
+                            withTimeout(270000) {
+                                syncMachinesUseCase()
+                                syncOilsUseCase()
+                                syncMotosUseCase()
+                                syncUbicacionesUseCase()
+                                syncVehiclesCatalogUseCase()
+                                vehiculoRepository.syncAllVehiclesDocuments()
+                                syncDocumentosUseCase() // Moto documents
+                            }
+                            Log.d("SyncDataWorker", "✅ [$workId] Master data (Machines, Oils, Motos, Ubicaciones, Vehicles, Documents) synced successfully")
+                        } catch (e: Exception) {
+                            relanzarSiSeDetuvoElWorker(e)
+                            totalErrors++
+                            Log.e("SyncDataWorker", "❌ [$workId] Error syncing fleet master data", e)
                         }
-                        Log.d("SyncDataWorker", "✅ [$workId] Master data (Machines, Oils, Motos, Ubicaciones, Vehicles, Documents, Substation catalogs) synced successfully")
+                        try {
+                            val catalogo = withTimeout(90000) {
+                                sincronizarCatalogosSubestacionUseCase()
+                            }
+                            if (catalogo.isSuccess) {
+                                Log.d("SyncDataWorker", "✅ [$workId] Substation catalogs synced successfully")
+                            } else {
+                                Log.w("SyncDataWorker", "⚠️ [$workId] Substation catalogs not refreshed: ${catalogo.exceptionOrNull()?.message}")
+                            }
+                        } catch (e: Exception) {
+                            relanzarSiSeDetuvoElWorker(e)
+                            totalErrors++
+                            Log.e("SyncDataWorker", "❌ [$workId] Error syncing substation catalogs", e)
+                        }
                         try {
                             val hoy = java.time.LocalDate.now()
                             withTimeout(120000) {
@@ -494,5 +515,13 @@ class SyncDataWorker @AssistedInject constructor(
         } finally {
             Log.d("SyncDataWorker", "🔚 [$workId] Sync session cleanup completed")
         }
+    }
+
+    /**
+     * Un withTimeout vencido es un fallo más de ese paso (sigue con el resto); una cancelación de verdad
+     * (WorkManager detuvo el trabajo) se relanza para no seguir trabajando con la corrutina cancelada.
+     */
+    private fun relanzarSiSeDetuvoElWorker(e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
     }
 }

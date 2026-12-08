@@ -34,6 +34,15 @@ interface SubestacionRepository {
     /** El técnico decide no reponer las fotos perdidas: salen de la cola. */
     suspend fun descartarFotosPerdidas(ejecucionUuid: String)
 
+    /** Cuántos registros rechazados esperan al técnico en la Cola. */
+    fun contarRechazados(): Flow<Int>
+
+    /** «Reintentar» un registro que el servidor rechazó: vuelve a la cola normal. */
+    suspend fun reintentarRechazado(ejecucionUuid: String)
+
+    /** «Descartar» un registro que no se envió: borrado lógico, ya no se envía ni se muestra. */
+    suspend fun descartarEjecucion(ejecucionUuid: String)
+
     /** Estado de envío del registro local (null si no existe): alimenta la confirmación de captura. */
     fun observarEjecucionLocal(uuidCliente: String): Flow<Ejecucion?>
     suspend fun syncEjecucion(ejecucion: Ejecucion): Result<Unit>
@@ -82,6 +91,9 @@ interface SubestacionRepository {
 
     /** Refresca el caché de los 12 meses del año (usado por Pendientes/Home y el sync periódico). */
     suspend fun sincronizarCumplimientoDelAnio(anio: Int): Result<Unit>
+
+    /** Cuándo terminó bien la última descarga de los 12 meses de [anio] (epoch ms); null = nunca. */
+    suspend fun ultimaDescargaCumplimientoAnio(anio: Int): Long?
 
     // --- Ejecuciones NO programadas cacheadas (offline-first: pestaña "Realizadas" de Pendientes) ---
 

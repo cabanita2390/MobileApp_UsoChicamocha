@@ -55,6 +55,9 @@ fun mensajeCapturaEnDesarrollo(disciplina: String): String =
     "La captura de ${nombreDisciplina(disciplina)} aún está en desarrollo. Por ahora esta cita solo se puede consultar; " +
         "el registro se hace cuando la app lo habilite."
 
+/** Cita registrada en este equipo que el servidor rechazó: sigue sin cumplir, el motivo está en la Cola. */
+const val MENSAJE_NO_ENVIADA = "No se pudo enviar · revisa la cola"
+
 /** Cita registrada en este equipo que todavía no llega al servidor: no hay detalle que abrir. */
 const val MENSAJE_EN_COLA = "Este registro está guardado en el equipo y se enviará al haber señal. El detalle se podrá ver cuando se sincronice."
 

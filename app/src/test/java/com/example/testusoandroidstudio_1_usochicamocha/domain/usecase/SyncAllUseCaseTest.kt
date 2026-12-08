@@ -69,6 +69,8 @@ class SyncAllUseCaseTest {
         logger = mockk(relaxed = true)
         context = mockk(relaxed = true)
         workManager = mockk(relaxed = true)
+        // El lock de la foto es atómico (devuelve si lo tomó); por defecto se obtiene.
+        coEvery { formRepository.markImageAsSyncing(any()) } returns true
 
         // Mock Android Log
         mockkStatic(Log::class)
@@ -112,6 +114,24 @@ class SyncAllUseCaseTest {
         coVerify(exactly = 1) { formRepository.getPendingImagesForSync() }
         coVerify(exactly = 3) { formRepository.syncImage(any(), any()) }
         coVerify(exactly = 3) { formRepository.markImageAsSynced(any()) }
+    }
+
+    @Test
+    fun `una foto cuyo lock ya tomo otra subida se salta`() = runTest {
+        val sampleImages = listOf(
+            ImageForSync(localId = 1, serverId = 1001L, localUri = "/storage/image1.jpg", tipo = ImageEntity.TIPO_FORM),
+            ImageForSync(localId = 2, serverId = 1002L, localUri = "/storage/image2.jpg", tipo = ImageEntity.TIPO_FORM)
+        )
+        coEvery { formRepository.getPendingImagesForSync() } returns flowOf(sampleImages)
+        coEvery { formRepository.markImageAsSyncing(2) } returns false
+        coEvery { formRepository.syncImage(any(), any()) } returns Result.success(Unit)
+
+        assertTrue(syncPendingImagesUseCase().isSuccess)
+
+        coVerify(exactly = 1) { formRepository.syncImage(1001L, "/storage/image1.jpg") }
+        coVerify(exactly = 0) { formRepository.syncImage(1002L, any()) }
+        coVerify(exactly = 0) { formRepository.markImageAsSynced(2) }
+        coVerify(exactly = 0) { formRepository.markImageAsNotSyncing(2) }
     }
 
     @Test

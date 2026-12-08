@@ -53,6 +53,8 @@ fun ColaScreen(
 
     // Reponer una foto perdida: mismo flujo de cámara/galería que la captura.
     var uuidAReponer by remember { mutableStateOf<String?>(null) }
+    // «Descartar» un registro rechazado pide confirmación antes (segundo paso).
+    var uuidADescartar by remember { mutableStateOf<String?>(null) }
     var tempImageUri by remember { mutableStateOf<Uri?>(null) }
     val pickImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val uuid = uuidAReponer
@@ -70,6 +72,22 @@ fun ColaScreen(
             tempImageUri = uri
             takePictureLauncher.launch(uri)
         }
+    }
+
+    uuidADescartar?.let { uuid ->
+        AlertDialog(
+            onDismissRequest = { uuidADescartar = null },
+            title = { Text("¿Descartar este registro?") },
+            text = { Text("Ya no se enviará.") },
+            confirmButton = {
+                TextButton(onClick = { uuidADescartar = null; viewModel.descartarRegistro(uuid) }) {
+                    Text("Descartar", color = SubestacionColors.Red)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { uuidADescartar = null }) { Text("Cancelar") }
+            }
+        )
     }
 
     Scaffold(
@@ -90,7 +108,7 @@ fun ColaScreen(
             Modifier.padding(padding).fillMaxSize().background(SubestacionColors.ScreenBackground).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
-            EstadoSyncBanner(networkStatus, pendientes.size)
+            EstadoSyncBanner(networkStatus, pendientes.count { !it.rechazado })
 
             Button(
                 onClick = { viewModel.sincronizarAhora() },
@@ -144,7 +162,9 @@ fun ColaScreen(
                                 uuidAReponer = ejecucion.uuidCliente
                                 pickImageLauncher.launch("image/*")
                             },
-                            onDescartar = { viewModel.descartarFotosPerdidas(ejecucion.uuidCliente) }
+                            onDescartar = { viewModel.descartarFotosPerdidas(ejecucion.uuidCliente) },
+                            onReintentar = { viewModel.reintentarRechazado(ejecucion.uuidCliente) },
+                            onDescartarRegistro = { uuidADescartar = ejecucion.uuidCliente }
                         )
                     }
                 }
@@ -201,15 +221,20 @@ private fun ColaItem(
     ejecucion: Ejecucion,
     onTomarFoto: () -> Unit,
     onGaleria: () -> Unit,
-    onDescartar: () -> Unit
+    onDescartar: () -> Unit,
+    onReintentar: () -> Unit,
+    onDescartarRegistro: () -> Unit
 ) {
     // El registro (mant_ejecucion) y sus fotos (pending_images) sincronizan por separado
     // — el registro puede quedar "Enviado" mientras alguna foto todavía se sube/reintenta.
     // Sin esto, el técnico veía "confirmado" sin forma de saber que faltaba una foto.
     val fotosPendientes = ejecucion.fotosCount > ejecucion.fotosSincronizadas
     val fotosPerdidas = ejecucion.fotosPerdidas > 0
+    // Rechazado por el servidor: ya no se reintenta solo, el técnico decide.
+    val rechazado = ejecucion.rechazado && !ejecucion.deOtroUsuario
     val (etiqueta, pillBg, pillFg) = when {
         ejecucion.deOtroUsuario -> Triple("De otro usuario", SubestacionColors.PurpleSurface, SubestacionColors.Purple)
+        rechazado -> Triple("No enviado", SubestacionColors.RedBg, SubestacionColors.Red)
         fotosPerdidas -> Triple("Foto perdida", SubestacionColors.RedBg, SubestacionColors.Red)
         ejecucion.syncFallido -> Triple("Error", SubestacionColors.RedBg, SubestacionColors.Red)
         ejecucion.isSyncing -> Triple("Enviando", SubestacionColors.PurpleSurface, SubestacionColors.Purple)
@@ -221,6 +246,7 @@ private fun ColaItem(
     // no solo cuando falla.
     val textoEstado = when {
         ejecucion.deOtroUsuario -> "lo registró otro usuario: se enviará a su nombre cuando vuelva a iniciar sesión"
+        rechazado -> "No se pudo enviar: ${ejecucion.errorServidor ?: "el servidor no lo aceptó"}"
         fotosPerdidas -> "${ejecucion.fotosPerdidas} foto(s) ya no está(n) en el equipo: tómala de nuevo o descártala"
         ejecucion.syncFallido -> "falló, se reintenta solo"
         ejecucion.isSyncing -> "subiendo ahora…"
@@ -257,11 +283,17 @@ private fun ColaItem(
         Spacer(Modifier.height(9.dp))
         SubestacionType.Hint(
             "$textoFotos · $textoEstado",
-            color = if (ejecucion.syncFallido || fotosPerdidas) SubestacionColors.Red
+            color = if (rechazado || ejecucion.syncFallido || fotosPerdidas) SubestacionColors.Red
                 else if (fotosPendientes) SubestacionColors.Amber
                 else SubestacionColors.TextQuaternary
         )
-        if (fotosPerdidas) {
+        if (rechazado) {
+            Spacer(Modifier.height(11.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onReintentar) { Text("Reintentar") }
+                TextButton(onClick = onDescartarRegistro) { Text("Descartar", color = SubestacionColors.Red) }
+            }
+        } else if (fotosPerdidas) {
             Spacer(Modifier.height(11.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onTomarFoto) { Text("Tomar de nuevo") }

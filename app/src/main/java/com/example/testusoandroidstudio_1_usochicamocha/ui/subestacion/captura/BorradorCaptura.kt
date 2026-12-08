@@ -54,8 +54,15 @@ internal data class BorradorCaptura(
      * Electromecánico (nulo en borradores anteriores): la respuesta a «¿Se intervino algún componente crítico?».
      * Cuáles son críticos y lo escrito en las medidas (tal cual, aunque no cuadre) van dentro de [marcas].
      */
-    val componenteCritico: Boolean? = null
+    val componenteCritico: Boolean? = null,
+    /** El uuidCliente de la captura (nulo en borradores anteriores: se queda el del formulario). */
+    val uuidCliente: String? = null
 ) {
+    /** Tiene algo que valga la pena retomar (Gson deja null los textos que falten, por eso el `as String?`). */
+    val tieneAlgo: Boolean
+        get() = currentStep > 1 || !(resultado as String?).isNullOrBlank() || !(observaciones as String?).isNullOrBlank() ||
+            !(fotos as List<String>?).isNullOrEmpty() || !(descripcionLibre as String?).isNullOrBlank()
+
     data class EquiposElegidos(val conjuntoId: Long, val equipoIds: List<Long>)
 
     data class RepuestoBorrador(
@@ -111,6 +118,7 @@ internal data class BorradorCaptura(
         horasEscritas = horas.orEmpty().associate { it.equipoId to it.texto },
         horasConfirmadas = horas.orEmpty().filter { it.confirmada }.map { it.equipoId }.toSet(),
         componenteCritico = componenteCritico == true,
+        uuidCliente = uuidCliente ?: s.uuidCliente,
         criticos = marcas.orEmpty().filter { it.critico }.map { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) }.toSet(),
         // Gson deja null "medidas" en borradores anteriores aunque el tipo diga que no.
         medidasEscritas = marcas.orEmpty().mapNotNull { m ->
@@ -164,7 +172,8 @@ internal data class BorradorCaptura(
                 opciones.map { el -> RepuestoBorrador(m.conjuntoId, m.elementoId, m.equipoId, el.repuestoId, el.completo, el.otro, el.cantidad) }
             },
             horas = s.horasEscritas.map { (id, texto) -> HorasBorrador(id, texto, id in s.horasConfirmadas) },
-            componenteCritico = s.componenteCritico
+            componenteCritico = s.componenteCritico,
+            uuidCliente = s.uuidCliente
         )
 
         fun desdeJson(json: String?): BorradorCaptura? =

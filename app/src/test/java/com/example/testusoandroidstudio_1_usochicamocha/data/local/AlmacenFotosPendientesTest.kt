@@ -42,6 +42,7 @@ class AlmacenFotosPendientesTest {
     private lateinit var db: AppDatabase
     private lateinit var imageDao: ImageDao
     private lateinit var almacen: AlmacenFotosPendientes
+    private lateinit var borradores: BorradoresCaptura
 
     private val dirPendientes get() = ImageUtils.directorioFotosPendientes(context)
 
@@ -50,7 +51,8 @@ class AlmacenFotosPendientesTest {
         context = ApplicationProvider.getApplicationContext()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         imageDao = db.imageDao()
-        almacen = AlmacenFotosPendientes(context, imageDao)
+        borradores = BorradoresCaptura(context, mockk<TokenManager>().also { every { it.getUserId() } returns flowOf(7) })
+        almacen = AlmacenFotosPendientes(context, imageDao, borradores)
         dirPendientes.listFiles()?.forEach { it.delete() }
     }
 
@@ -102,6 +104,19 @@ class AlmacenFotosPendientesTest {
     }
 
     @Test
+    fun `no borra las fotos de un borrador de captura guardado en disco`() = runTest {
+        val delBorrador = foto(dirPendientes, "borrador.jpg").apply { setLastModified(0) }
+        val huerfana = foto(dirPendientes, "huerfana.jpg").apply { setLastModified(0) }
+        borradores.guardar("cita_84", """{"currentStep":3,"fotos":["${Uri.fromFile(delBorrador)}"]}""")
+
+        almacen.prepararUnaVezPorProceso()
+
+        assertTrue(delBorrador.exists())
+        assertFalse(huerfana.exists())
+        borradores.borrar("cita_84")
+    }
+
+    @Test
     fun `borrarSubida solo borra dentro del directorio de pendientes`() {
         val pendiente = foto(dirPendientes, "subida.jpg")
         val ajena = foto(context.filesDir, "ajena.jpg")
@@ -119,6 +134,7 @@ class AlmacenFotosPendientesTest {
         val ok = foto(dirPendientes, "ok.jpg")
         val falla = foto(dirPendientes, "falla.jpg")
         val formRepository = mockk<FormRepository>(relaxed = true)
+        coEvery { formRepository.markImageAsSyncing(any()) } returns true
         every { formRepository.getPendingImagesForSync() } returns flowOf(listOf(
             ImageForSync(localId = 1, localUri = Uri.fromFile(ok).toString(), serverId = 63, tipo = ImageEntity.TIPO_SUBESTACION),
             ImageForSync(localId = 2, localUri = Uri.fromFile(falla).toString(), serverId = 64, tipo = ImageEntity.TIPO_SUBESTACION)
@@ -150,6 +166,7 @@ class AlmacenFotosPendientesTest {
         val borrada = File(dirPendientes, "borrada.jpg") // nunca existió en disco
         imageDao.insertImages(listOf(ImageEntity(ejecucionUUID = "holanda", localUri = Uri.fromFile(borrada).toString(), tipo = ImageEntity.TIPO_SUBESTACION)))
         val formRepository = mockk<FormRepository>(relaxed = true)
+        coEvery { formRepository.markImageAsSyncing(any()) } returns true
         every { formRepository.getPendingImagesForSync() } returns imageDao.getPendingImagesForSync()
         val subestacionRepository = mockk<SubestacionRepository>(relaxed = true)
 

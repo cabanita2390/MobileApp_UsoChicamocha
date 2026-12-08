@@ -81,7 +81,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ConjuntoElementoCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class
     ],
-    version = 62,
+    version = 64,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1039,6 +1039,26 @@ abstract class AppDatabase : RoomDatabase() {
                 database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `subsistemaNombre` TEXT")
                 database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `medidasJson` TEXT NOT NULL DEFAULT ''")
                 database.execSQL("ALTER TABLE `mant_disciplina_cache` ADD COLUMN `usaCriticos` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * Rechazo permanente del servidor (un 4xx que no es de sesión ni de espera): la visita guarda el motivo
+         * (`errorServidor`), queda `rechazado` y deja de reintentarse sola; desde la Cola el técnico la reintenta
+         * o la descarta (`descartado`, borrado lógico). Lo que ya está en cola sigue igual (0 y 0).
+         */
+        val MIGRATION_62_63 = object : Migration(62, 63) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `errorServidor` TEXT")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `rechazado` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `descartado` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** «Dónde está el problema» de la orden asignada: se llena con la próxima descarga de órdenes. */
+        val MIGRATION_63_64 = object : Migration(63, 64) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_orden_asignada_cache` ADD COLUMN `dondeProblemaJson` TEXT NOT NULL DEFAULT ''")
             }
         }
 

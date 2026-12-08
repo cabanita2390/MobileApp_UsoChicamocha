@@ -35,7 +35,10 @@ data class OrdenAsignadaCacheEntity(
     val paraCualquiera: Boolean = false,
     /** Disciplina del hallazgo (la visita se registra en esa disciplina). */
     @ColumnInfo(defaultValue = "CIVIL")
-    val disciplina: String = "CIVIL"
+    val disciplina: String = "CIVIL",
+    /** «Dónde está el problema»: JSON de los elementos con hallazgo de la visita de origen ("" = ninguno). */
+    @ColumnInfo(defaultValue = "")
+    val dondeProblemaJson: String = ""
 )
 
 fun OrdenAsignadaCacheEntity.toDomain() = OrdenAsignada(
@@ -55,5 +58,6 @@ fun OrdenAsignadaCacheEntity.toDomain() = OrdenAsignada(
     motivoDevolucion = motivoDevolucion,
     fotosHallazgo = fotosHallazgo.split('\n').filter { it.isNotBlank() },
     paraCualquiera = paraCualquiera,
-    disciplina = disciplina
+    disciplina = disciplina,
+    dondeProblema = com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.dondeProblemaDeCache(dondeProblemaJson)
 )

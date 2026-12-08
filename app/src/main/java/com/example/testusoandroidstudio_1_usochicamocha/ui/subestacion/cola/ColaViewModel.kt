@@ -8,6 +8,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.model.Ejecucion
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.LocalSyncCoordinator
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.FotosPerdidasUseCase
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerEjecucionesColaUseCase
+import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.RegistrosRechazadosUseCase
 import com.example.testusoandroidstudio_1_usochicamocha.util.ImageUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,8 +25,12 @@ class ColaViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     obtenerEjecucionesColaUseCase: ObtenerEjecucionesColaUseCase,
     private val localSyncCoordinator: LocalSyncCoordinator,
-    private val fotosPerdidasUseCase: FotosPerdidasUseCase
+    private val fotosPerdidasUseCase: FotosPerdidasUseCase,
+    private val registrosRechazadosUseCase: RegistrosRechazadosUseCase
 ) : ViewModel() {
+
+    /** Descartados en esta pantalla: salen de la cola pero no se cuentan como confirmados. */
+    private val descartados: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /**
      * `actuales = null` marca la semilla inicial de `scan` (antes de la primera
@@ -42,7 +47,7 @@ class ColaViewModel @Inject constructor(
             val confirmadosNuevos = previo.actuales?.let { anteriores ->
                 val uuidsAntes = anteriores.map { it.uuidCliente }.toSet()
                 val uuidsAhora = nuevos.map { it.uuidCliente }.toSet()
-                (uuidsAntes - uuidsAhora).size
+                (uuidsAntes - uuidsAhora - descartados).size
             } ?: 0
             Acumulado(nuevos, previo.confirmadosSesion + confirmadosNuevos)
         }
@@ -69,6 +74,22 @@ class ColaViewModel @Inject constructor(
 
     fun descartarFotosPerdidas(ejecucionUuid: String) {
         viewModelScope.launch { fotosPerdidasUseCase.descartar(ejecucionUuid) }
+    }
+
+    /** El servidor lo rechazó y el técnico quiere probar otra vez (p. ej. el admin reactivó la actividad). */
+    fun reintentarRechazado(ejecucionUuid: String) {
+        viewModelScope.launch {
+            registrosRechazadosUseCase.reintentar(ejecucionUuid)
+            localSyncCoordinator.coordinateSync(
+                LocalSyncCoordinator.SyncTrigger.SubstationSaved("reintento")
+            )
+        }
+    }
+
+    /** Ya confirmado en el diálogo: borrado lógico, deja de enviarse y de mostrarse. */
+    fun descartarRegistro(ejecucionUuid: String) {
+        descartados += ejecucionUuid
+        viewModelScope.launch { registrosRechazadosUseCase.descartar(ejecucionUuid) }
     }
 
     fun sincronizarAhora() {

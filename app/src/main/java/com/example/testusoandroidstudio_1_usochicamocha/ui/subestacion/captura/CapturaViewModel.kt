@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.testusoandroidstudio_1_usochicamocha.data.local.BorradoresCaptura
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ActividadCatalogo
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.CitaProgramada
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EstacionCatalogo
@@ -185,6 +186,13 @@ data class CapturaUiState(
 
     val isSaving: Boolean = false,
     val saveCompleted: Boolean = false,
+    /**
+     * Uno por captura (viaja en el borrador): si Guardar se repite —doble toque, borrador retomado— el
+     * teléfono no lo encola dos veces y el backend lo deduplica.
+     */
+    val uuidCliente: String = UUID.randomUUID().toString(),
+    /** Hay un registro sin terminar guardado en el teléfono para esta misma cita/orden/captura libre. */
+    val ofrecerBorrador: Boolean = false,
     /** Estado REAL del envío del registro recién guardado (null en ediciones, que son online). */
     val estadoEnvio: EstadoEnvio? = null
 ) {
@@ -501,13 +509,14 @@ data class CapturaUiState(
 
     /**
      * Top 5: las observaciones más usadas de verdad (las calcula el backend con los registros de la
-     * disciplina); sin historial todavía (primera instalación sin red, tipo nuevo) se usa la lista fija.
+     * disciplina); sin historial todavía (primera instalación sin red, tipo nuevo) se usa la lista fija
+     * de la disciplina. Una disciplina sin lista fija no recibe las de otra: solo las del servidor.
      */
     val observacionesRapidas: List<String>
         get() {
-            val fijas = if (disciplinaSeleccionada == "ELECTRICO") OBS_ELECTRICO_BY_TIPO else OBS_BY_TIPO
-            return (obsHistorial?.takeIf { it.isNotEmpty() }
-                ?: fijas[tipoActividad] ?: OBS_BY_TIPO_DEFAULT).take(5)
+            obsHistorial?.takeIf { it.isNotEmpty() }?.let { return it.take(5) }
+            val fijas = OBS_FIJAS_POR_DISCIPLINA[disciplinaSeleccionada] ?: return emptyList()
+            return (fijas[tipoActividad] ?: OBS_BY_TIPO_DEFAULT).take(5)
         }
 
     val observacionesRapidasTitulo: String
@@ -577,6 +586,12 @@ private val OBS_BY_TIPO = mapOf(
     "DEFAULT" to OBS_BY_TIPO_DEFAULT
 )
 
+/** Respaldo fijo por código de disciplina; las que no estén aquí solo usan las frecuentes del servidor. */
+private val OBS_FIJAS_POR_DISCIPLINA = mapOf(
+    "CIVIL" to OBS_BY_TIPO,
+    "ELECTRICO" to OBS_ELECTRICO_BY_TIPO
+)
+
 /** min(4, ceil(díaDelMes / 7)) — misma fórmula que usa el diseño ya validado con el backend. */
 private fun semanaDeDia(dia: Int): Int = min(4, ceil(dia / 7.0).toInt())
 
@@ -602,10 +617,21 @@ class CapturaViewModel @Inject constructor(
     private val obtenerOrdenAsignadaUseCase: com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerOrdenAsignadaUseCase,
     private val obtenerItemsIntervenidosUseCase: ObtenerItemsIntervenidosUseCase,
     private val obtenerEquiposUseCase: ObtenerEquiposUseCase,
+    private val borradoresCaptura: BorradoresCaptura,
     private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
     private var envioJob: Job? = null
+
+    /** Archivo del borrador en disco de esta captura ("cita_84", "orden_7", "libre"); null = edición o todavía sin contexto. */
+    private var claveBorrador: String? = null
+    /** Ya se miró si había un borrador en disco: antes de eso no se escribe (pisaría el que estaba). */
+    private var borradorRevisado = false
+    /** El borrador encontrado en disco, mientras el técnico decide si lo continúa. */
+    private var borradorEnDisco: BorradorCaptura? = null
+    private var ultimoPasoPersistido = -1
+    /** Las escrituras del borrador en disco van en fila, en el orden en que se pidieron. */
+    private var escrituraBorrador: Job? = null
 
     private val _uiState = MutableStateFlow(CapturaUiState())
     val uiState = _uiState.asStateFlow()
@@ -629,6 +655,11 @@ class CapturaViewModel @Inject constructor(
                     s.esEdicion -> Unit // la edición se recarga del servidor
                     s.saveCompleted -> savedStateHandle.remove<String>(BorradorCaptura.KEY)
                     else -> savedStateHandle[BorradorCaptura.KEY] = BorradorCaptura.de(s).aJson()
+                }
+                // En disco se guarda al cambiar de paso (y al salir de la app, ver persistirBorrador).
+                if (s.currentStep != ultimoPasoPersistido) {
+                    ultimoPasoPersistido = s.currentStep
+                    persistirBorrador()
                 }
             }
         }
@@ -705,6 +736,7 @@ class CapturaViewModel @Inject constructor(
         mesProgramado: Int = -1
     ) {
         if (programacionId <= 0L) return
+        revisarBorradorEnDisco("cita_$programacionId")
         // Tras la muerte del proceso la pantalla vuelve a pedir la cita: no pisar el borrador.
         if (borradorRestaurado && _uiState.value.programacionId == programacionId) return
         val nombreEstacion = _uiState.value.estaciones.find { it.id == estacionId }?.nombre
@@ -753,6 +785,7 @@ class CapturaViewModel @Inject constructor(
      */
     fun cargarDesdeOrden(ordenId: Long) {
         if (ordenId <= 0L) return
+        revisarBorradorEnDisco("orden_$ordenId")
         viewModelScope.launch {
             val orden = obtenerOrdenAsignadaUseCase(ordenId)
             // Tras la muerte del proceso el borrador ya trae todo: solo se vuelve a mostrar la orden.
@@ -873,8 +906,79 @@ class CapturaViewModel @Inject constructor(
         // (comparación exacta estación+actividad, ver `onActividadSeleccionada`), se
         // detecta sola; si usa texto libre, por definición no es del catálogo y no
         // hay nada que comparar.
+        revisarBorradorEnDisco("libre")
         viewModelScope.launch { cargarPendientesParaSugerencia() }
     }
+
+    // ---- Borrador en disco: no perder lo capturado si se cierra la app o se apaga el teléfono ----
+
+    /**
+     * Fija el archivo del borrador de esta captura y mira si quedó uno sin terminar: si lo hay, la pantalla
+     * pregunta «¿Continuar?». Tras la muerte del proceso el formulario ya volvió del SavedStateHandle: no se pregunta.
+     */
+    private fun revisarBorradorEnDisco(clave: String) {
+        if (claveBorrador != null || _uiState.value.esEdicion) return
+        claveBorrador = clave
+        if (borradorRestaurado) {
+            borradorRevisado = true
+            return
+        }
+        viewModelScope.launch {
+            val guardado = BorradorCaptura.desdeJson(borradoresCaptura.leer(clave))?.takeIf { it.tieneAlgo }
+            if (guardado != null && claveBorrador == clave) {
+                borradorEnDisco = guardado
+                _uiState.update { it.copy(ofrecerBorrador = true) }
+            }
+            borradorRevisado = true
+        }
+    }
+
+    /** «Continuar»: el formulario vuelve como lo dejó (las fotos que ya no estén en el teléfono se quitan). */
+    fun continuarBorrador() {
+        val guardado = borradorEnDisco
+        borradorEnDisco = null
+        _uiState.update { s ->
+            val n = guardado?.aplicarA(s) ?: s
+            n.copy(ofrecerBorrador = false, fotos = n.fotos.filter(::fotoSigueEnElEquipo))
+        }
+    }
+
+    /** «Empezar de nuevo»: se borra el borrador guardado y sigue el formulario vacío. */
+    fun empezarDeNuevo() {
+        borradorEnDisco = null
+        _uiState.update { it.copy(ofrecerBorrador = false) }
+        claveBorrador?.let { c -> enFilaDeBorrador { borradoresCaptura.borrar(c) } }
+    }
+
+    /** El técnico salió sin guardar (lo confirmó, o no había nada): no queda borrador. */
+    fun descartarBorrador() {
+        borradorEnDisco = null
+        val clave = claveBorrador ?: return
+        claveBorrador = null
+        enFilaDeBorrador { borradoresCaptura.borrar(clave) }
+    }
+
+    /** Guarda en disco lo que lleva (al cambiar de paso y cuando la app pasa a segundo plano). */
+    fun persistirBorrador() {
+        val clave = claveBorrador ?: return
+        val s = _uiState.value
+        if (!borradorRevisado || s.ofrecerBorrador || s.esEdicion || s.isSaving || s.saveCompleted) return
+        val borrador = BorradorCaptura.de(s)
+        enFilaDeBorrador {
+            if (borrador.tieneAlgo) borradoresCaptura.guardar(clave, borrador.aJson()) else borradoresCaptura.borrar(clave)
+        }
+    }
+
+    private fun enFilaDeBorrador(accion: suspend () -> Unit) {
+        val anterior = escrituraBorrador
+        escrituraBorrador = viewModelScope.launch {
+            anterior?.join()
+            accion()
+        }
+    }
+
+    private fun fotoSigueEnElEquipo(uri: Uri): Boolean =
+        uri.scheme != "file" || uri.path?.let { java.io.File(it).exists() } == true
 
     /**
      * Trae (una sola vez por instancia del ViewModel) las citas pendientes/vencidas
@@ -1418,6 +1522,8 @@ class CapturaViewModel @Inject constructor(
 
     fun onSiguiente() {
         val s = _uiState.value
+        // Un segundo toque mientras guarda (o ya guardado) no hace nada: antes lanzaba otro guardado.
+        if (s.isSaving || s.saveCompleted) return
         if (!esPasoValido(s.currentStep)) return
         if (s.currentStep < s.nSteps) {
             _uiState.update { it.copy(currentStep = it.currentStep + 1) }
@@ -1437,14 +1543,26 @@ class CapturaViewModel @Inject constructor(
         return false
     }
 
+    /**
+     * Pasa a "guardando" solo si no lo estaba, en un único cambio atómico del estado: dos llamadas seguidas
+     * (doble toque en el mismo frame) no pueden lanzar dos guardados.
+     */
+    private fun empezarGuardado(cambio: (CapturaUiState) -> CapturaUiState = { it }): Boolean {
+        while (true) {
+            val actual = _uiState.value
+            if (actual.isSaving || actual.saveCompleted) return false
+            if (_uiState.compareAndSet(actual, cambio(actual).copy(isSaving = true))) return true
+        }
+    }
+
     private fun guardar() {
         val s = _uiState.value
         if (!esPasoValido(s.nSteps) || s.estacionId == null) return
 
-        _uiState.update { it.copy(isSaving = true) }
+        if (!empezarGuardado()) return
         viewModelScope.launch {
             val ejecucion = Ejecucion(
-                uuidCliente = UUID.randomUUID().toString(),
+                uuidCliente = s.uuidCliente,
                 fecha = s.fecha,
                 mesEjecucion = s.mesEjecucion,
                 semanaEjecucion = s.semanaEjecucion,
@@ -1470,6 +1588,9 @@ class CapturaViewModel @Inject constructor(
                 lecturasHoras = if (s.conRepuestos) s.lecturasAEnviar else emptyList()
             )
             guardarEjecucionLocalUseCase(ejecucion, s.fotos.map { it.toString() })
+            // Ya está en la cola: el borrador en disco sobra (y no se vuelve a escribir).
+            claveBorrador?.let { c -> enFilaDeBorrador { borradoresCaptura.borrar(c) } }
+            claveBorrador = null
             observarEnvio(ejecucion.uuidCliente)
             localSyncCoordinator.coordinateSync(
                 LocalSyncCoordinator.SyncTrigger.SubstationSaved("captura")
@@ -1501,7 +1622,7 @@ class CapturaViewModel @Inject constructor(
         val id = s.editandoId ?: return
         if (!esPasoValido(s.nSteps)) return
 
-        _uiState.update { it.copy(isSaving = true, errorEdicion = null) }
+        if (!empezarGuardado { it.copy(errorEdicion = null) }) return
         viewModelScope.launch {
             val edicion = EjecucionEdicion(
                 fecha = s.fecha,

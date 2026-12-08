@@ -18,14 +18,16 @@ import javax.inject.Singleton
  * el caché: Android vacía el caché cuando le falta espacio y la evidencia se perdía sin aviso.
  *
  * - [prepararUnaVezPorProceso]: mueve al directorio nuevo las fotos pendientes que versiones
- *   anteriores dejaron en el caché, y borra las fotos que ningún registro pendiente usa (fotos
- *   quitadas del formulario o de un registro que nunca se guardó) con más de [EDAD_HUERFANA_MS].
+ *   anteriores dejaron en el caché, y borra las fotos que ningún registro pendiente ni borrador de
+ *   captura ([BorradoresCaptura]) usa (fotos quitadas del formulario o de un registro que nunca se
+ *   guardó) con más de [EDAD_HUERFANA_MS].
  * - [borrarSubida]: borra la foto en cuanto el servidor la confirma, para no llenar el equipo.
  */
 @Singleton
 class AlmacenFotosPendientes @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val imageDao: ImageDao
+    private val imageDao: ImageDao,
+    private val borradores: BorradoresCaptura
 ) {
     companion object {
         private const val TAG = "AlmacenFotosPendientes"
@@ -45,7 +47,7 @@ class AlmacenFotosPendientes @Inject constructor(
             try {
                 val pendientes = imageDao.getNoSincronizadas()
                 moverDesdeCache(pendientes)
-                borrarHuerfanas(imageDao.getNoSincronizadas())
+                borrarHuerfanas(imageDao.getNoSincronizadas(), borradores.fotosEnUso())
             } catch (e: Exception) {
                 Log.e(TAG, "No se pudo preparar el almacén de fotos pendientes", e)
             }
@@ -90,8 +92,8 @@ class AlmacenFotosPendientes @Inject constructor(
         }
     }
 
-    private fun borrarHuerfanas(pendientes: List<ImageEntity>) {
-        val enUso = pendientes.mapNotNull { archivoDe(it.localUri)?.canonicalPath }.toSet()
+    private fun borrarHuerfanas(pendientes: List<ImageEntity>, fotosDeBorradores: Set<String>) {
+        val enUso = (pendientes.map { it.localUri } + fotosDeBorradores).mapNotNull { archivoDe(it)?.canonicalPath }.toSet()
         val limite = System.currentTimeMillis() - EDAD_HUERFANA_MS
         directorio.listFiles()?.forEach { archivo ->
             if (archivo.canonicalPath !in enUso && archivo.lastModified() < limite) archivo.delete()

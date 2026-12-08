@@ -30,6 +30,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStat
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.CitaUi
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.EstadoCita
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_EN_COLA
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_NO_ENVIADA
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.frecuenciaLabel
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.colorDeEstado
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.etiquetaDeEstado
@@ -290,6 +291,7 @@ private fun CitaRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: () -> U
             ) {
                 SubestacionType.CardMeta(
                     when {
+                        citaUi.estado != EstadoCita.EJECUTADA && citaUi.cita.noEnviada -> MENSAJE_NO_ENVIADA
                         citaUi.estado != EstadoCita.EJECUTADA -> "Sin registrar"
                         citaUi.cita.enCola -> "Guardado · en cola de envío"
                         else -> "Registro completo con evidencia"

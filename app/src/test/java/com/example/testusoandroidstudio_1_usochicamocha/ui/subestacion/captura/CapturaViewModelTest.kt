@@ -95,6 +95,8 @@ class CapturaViewModelTest {
     lateinit var obtenerItemsIntervenidosUseCase: ObtenerItemsIntervenidosUseCase
     @MockK
     lateinit var obtenerEquiposUseCase: com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerEquiposUseCase
+    @MockK
+    lateinit var borradoresCaptura: com.example.testusoandroidstudio_1_usochicamocha.data.local.BorradoresCaptura
 
     private lateinit var viewModel: CapturaViewModel
 
@@ -142,6 +144,9 @@ class CapturaViewModelTest {
         coEvery { obtenerOrdenAsignadaUseCase(7L) } returns orden
         every { obtenerItemsIntervenidosUseCase() } returns flowOf(emptyList())
         every { obtenerEquiposUseCase() } returns flowOf(emptyList())
+        coEvery { borradoresCaptura.leer(any()) } returns null
+        coEvery { borradoresCaptura.guardar(any(), any()) } just Runs
+        coEvery { borradoresCaptura.borrar(any()) } just Runs
     }
 
     private fun createViewModel(savedStateHandle: SavedStateHandle = SavedStateHandle()) {
@@ -160,6 +165,7 @@ class CapturaViewModelTest {
             obtenerOrdenAsignadaUseCase,
             obtenerItemsIntervenidosUseCase,
             obtenerEquiposUseCase,
+            borradoresCaptura,
             savedStateHandle
         )
     }
@@ -2192,5 +2198,168 @@ class CapturaViewModelTest {
         assertEquals("Pata coja No", textoMedida("Pata coja", null, "NO"))
         assertEquals("Longitud 120 cm", textoMedida("Longitud", "cm", "120"))
         assertEquals("Resultado Fuera de tolerancia", textoMedida("Resultado", "mm", "Fuera de tolerancia"))
+    }
+
+    // ---- Doble toque en Guardar y borrador en disco ----
+
+    /** Lleva una cita (3 pasos) hasta el último paso listo para guardar. */
+    private fun kotlinx.coroutines.test.TestScope.citaListaParaGuardar() {
+        viewModel.cargarDesdeCita(
+            programacionId = 100L, estacionId = estacion.id, actividadId = actividad.id,
+            esInspeccion = true, vencida = false
+        )
+        advanceUntilIdle()
+        viewModel.onTipoActividadChange("INSPECCION")
+        viewModel.onSiguiente()
+        viewModel.onResultadoChange("CONFORME")
+        viewModel.onObservacionesChange("Todo en orden")
+        viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `dos toques seguidos en Guardar guardan un solo registro`() = runTest {
+        var guardados = 0
+        coEvery { guardarEjecucionLocalUseCase(any(), any()) } answers { guardados++; Unit }
+        createViewModel()
+        citaListaParaGuardar()
+
+        // Mismo frame: el segundo toque llega antes de que corra el guardado del primero.
+        viewModel.onSiguiente()
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+
+        assertEquals(1, guardados)
+        assertTrue(viewModel.uiState.value.saveCompleted)
+        // Ya guardado: otro toque tampoco guarda.
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+        assertEquals(1, guardados)
+    }
+
+    @Test
+    fun `el uuidCliente es uno por captura y se borra el borrador del disco al guardar`() = runTest {
+        val guardada = io.mockk.slot<Ejecucion>()
+        coEvery { guardarEjecucionLocalUseCase(capture(guardada), any()) } just Runs
+        createViewModel()
+        val uuidDeLaCaptura = viewModel.uiState.value.uuidCliente
+        citaListaParaGuardar()
+
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+
+        assertEquals(uuidDeLaCaptura, guardada.captured.uuidCliente)
+        io.mockk.coVerify { borradoresCaptura.borrar("cita_100") }
+    }
+
+    private fun borradorDeCita(uuid: String = "uuid-del-borrador") = BorradorCaptura.de(
+        CapturaUiState(
+            currentStep = 2, programacionId = 100L, estacionId = estacion.id, estacionNombre = "Duitama",
+            actividadId = actividad.id, actividadNombre = actividad.nombre, tipoActividad = "INSPECCION",
+            tipoMantenimiento = "PREVENTIVO", resultado = "CON_HALLAZGOS", observaciones = "Fisura en el muro",
+            uuidCliente = uuid
+        )
+    ).aJson()
+
+    @Test
+    fun `con un borrador en disco de la misma cita pregunta y Continuar lo retoma con su uuidCliente`() = runTest {
+        coEvery { borradoresCaptura.leer("cita_100") } returns borradorDeCita()
+        val guardada = io.mockk.slot<Ejecucion>()
+        coEvery { guardarEjecucionLocalUseCase(capture(guardada), any()) } just Runs
+        createViewModel()
+        viewModel.cargarDesdeCita(
+            programacionId = 100L, estacionId = estacion.id, actividadId = actividad.id,
+            esInspeccion = true, vencida = false
+        )
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.ofrecerBorrador)
+        // Mientras decide no se pisa el borrador guardado.
+        io.mockk.coVerify(exactly = 0) { borradoresCaptura.guardar(any(), any()) }
+
+        viewModel.continuarBorrador()
+
+        val s = viewModel.uiState.value
+        assertFalse(s.ofrecerBorrador)
+        assertEquals(2, s.currentStep)
+        assertEquals("CON_HALLAZGOS", s.resultado)
+        assertEquals("Fisura en el muro", s.observaciones)
+        assertEquals("uuid-del-borrador", s.uuidCliente)
+
+        viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+        assertEquals("uuid-del-borrador", guardada.captured.uuidCliente)
+    }
+
+    @Test
+    fun `Empezar de nuevo borra el borrador y deja el formulario vacio`() = runTest {
+        coEvery { borradoresCaptura.leer("cita_100") } returns borradorDeCita()
+        createViewModel()
+        viewModel.cargarDesdeCita(
+            programacionId = 100L, estacionId = estacion.id, actividadId = actividad.id,
+            esInspeccion = true, vencida = false
+        )
+        advanceUntilIdle()
+
+        viewModel.empezarDeNuevo()
+        advanceUntilIdle()
+
+        val s = viewModel.uiState.value
+        assertFalse(s.ofrecerBorrador)
+        assertEquals(1, s.currentStep)
+        assertEquals("", s.resultado)
+        assertTrue(s.uuidCliente != "uuid-del-borrador")
+        io.mockk.coVerify { borradoresCaptura.borrar("cita_100") }
+    }
+
+    @Test
+    fun `sin borrador no pregunta y lo capturado se guarda en disco al cambiar de paso y al salir de la app`() = runTest {
+        createViewModel()
+        viewModel.iniciarLibre()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.ofrecerBorrador)
+
+        viewModel.onEstacionSeleccionada(estacion)
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+        io.mockk.coVerify { borradoresCaptura.guardar("libre", match { it.contains("\"currentStep\":2") }) }
+
+        viewModel.onObservacionesChange("Se cambió la chapa")
+        viewModel.persistirBorrador() // ON_STOP
+        advanceUntilIdle()
+        io.mockk.coVerify { borradoresCaptura.guardar("libre", match { it.contains("Se cambió la chapa") }) }
+    }
+
+    @Test
+    fun `salir sin guardar borra el borrador del disco`() = runTest {
+        createViewModel()
+        viewModel.cargarDesdeOrden(7L)
+        advanceUntilIdle()
+
+        viewModel.descartarBorrador()
+        advanceUntilIdle()
+
+        io.mockk.coVerify { borradoresCaptura.borrar("orden_7") }
+    }
+
+    // ---- Sugerencias fijas por disciplina ----
+
+    @Test
+    fun `sugerencias fijas - Civil y Electrico tienen las suyas, otra disciplina solo las del servidor`() {
+        val civil = CapturaUiState(disciplinaSeleccionada = "CIVIL", tipoActividad = "INSPECCION").observacionesRapidas
+        val electrico = CapturaUiState(disciplinaSeleccionada = "ELECTRICO", tipoActividad = "INSPECCION").observacionesRapidas
+        assertTrue(civil.isNotEmpty())
+        assertTrue(electrico.isNotEmpty())
+        assertTrue(civil.intersect(electrico.toSet()).size < civil.size)
+
+        assertEquals(emptyList<String>(), CapturaUiState(disciplinaSeleccionada = "OTRA", tipoActividad = "INSPECCION").observacionesRapidas)
+        val conHistorial = CapturaUiState(
+            disciplinaSeleccionada = "OTRA", tipoActividad = "INSPECCION",
+            obsFrecuentes = mapOf(claveObsFrecuentes("OTRA", "INSPECCION") to listOf("Motor sin vibración"))
+        )
+        assertEquals(listOf("Motor sin vibración"), conHistorial.observacionesRapidas)
     }
 }

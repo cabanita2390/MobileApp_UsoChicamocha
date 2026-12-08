@@ -54,7 +54,10 @@ data class Ejecucion(
     val elementosOtros: List<ElementoOtro> = emptyList(),
     /** Hoja de vida: repuestos cambiados y horas leídas (vacíos si no hubo o la disciplina no los usa). */
     val repuestos: List<RepuestoCambiado> = emptyList(),
-    val lecturasHoras: List<LecturaHoras> = emptyList()
+    val lecturasHoras: List<LecturaHoras> = emptyList(),
+    /** El servidor rechazó el registro (4xx): no se reintenta solo. [errorServidor] dice por qué. */
+    val rechazado: Boolean = false,
+    val errorServidor: String? = null
 )
 
 fun Ejecucion.toEntity(): EjecucionEntity {

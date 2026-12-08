@@ -18,7 +18,9 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ImageE
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.toCacheEntity
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.toDomain
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.ApiService
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.esRechazoPermanente
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.mensajeErrorBackend
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.motivoRechazoServidor
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.EjecucionEditRequestDto
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.EjecucionRequestDto
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.EjecucionResponseDto
@@ -87,6 +89,9 @@ class SubestacionRepositoryImpl @Inject constructor(
         private const val MAX_PAGINAS = 100
         /** JSON {"DISCIPLINA:TIPO": [textos]} con las observaciones más usadas (DataStore, sin migración de Room). */
         private val KEY_OBS_FRECUENTES = androidx.datastore.preferences.core.stringPreferencesKey("subestacion_obs_frecuentes")
+        /** Fin de la última descarga completa (12 meses) del cumplimiento de un año, en epoch ms. */
+        private fun keyCumplimientoCompleto(anio: Int) =
+            androidx.datastore.preferences.core.longPreferencesKey("subestacion_cumplimiento_completo_$anio")
         private val gson = com.google.gson.Gson()
         private val tipoMapa = object : com.google.gson.reflect.TypeToken<Map<String, List<String>>>() {}.type
     }
@@ -121,7 +126,25 @@ class SubestacionRepositoryImpl @Inject constructor(
         imageDao.descartarPerdidas(ejecucionUuid)
     }
 
+    override fun contarRechazados(): Flow<Int> = ejecucionDao.contarRechazadosFlow()
+
+    override suspend fun reintentarRechazado(ejecucionUuid: String) {
+        ejecucionDao.quitarRechazo(ejecucionUuid)
+    }
+
+    // Sus fotos se quedan en pending_images pero nunca suben: la ejecución no tiene serverId (ver
+    // ImageDao.getPendingImagesForSync), y la Cola ya no la muestra.
+    override suspend fun descartarEjecucion(ejecucionUuid: String) {
+        ejecucionDao.descartar(ejecucionUuid)
+    }
+
     override suspend fun saveEjecucionLocally(ejecucion: Ejecucion, imageUris: List<String>) {
+        // El uuidCliente es uno por captura: si ya se guardó (doble toque, borrador retomado tras guardar),
+        // no se encola dos veces.
+        if (ejecucionDao.getByUuid(ejecucion.uuidCliente) != null) {
+            Log.w(TAG, "Ejecucion ${ejecucion.uuidCliente} ya estaba en el equipo: no se vuelve a guardar")
+            return
+        }
         val entity = ejecucion.toEntity()
         ejecucionDao.insertEjecucion(entity)
         // La orden ya se ejecutó en el teléfono: sale de "Prioritarias" aunque no haya señal.
@@ -193,6 +216,13 @@ class SubestacionRepositoryImpl @Inject constructor(
                 ejecucionDao.markAsSynced(ejecucion.uuidCliente, serverId)
                 Log.d(TAG, "✅ Ejecucion ${ejecucion.uuidCliente} synced with serverId: $serverId")
                 Result.success(Unit)
+            } else if (esRechazoPermanente(response.code())) {
+                // Reintentar no lo arregla (p. ej. la actividad o la orden ya no existen): se guarda el motivo
+                // y espera al técnico en la Cola en vez de reintentarse para siempre sin decir por qué.
+                val motivo = motivoRechazoServidor(runCatching { response.errorBody()?.string() }.getOrNull(), response.code())
+                ejecucionDao.marcarRechazado(ejecucion.uuidCliente, motivo)
+                Log.e(TAG, "⛔ Ejecucion ${ejecucion.uuidCliente} rechazada por el servidor (${response.code()}): $motivo")
+                Result.failure(Exception(motivo))
             } else {
                 ejecucionDao.markSyncFailed(ejecucion.uuidCliente)
                 Log.e(TAG, "❌ Ejecucion ${ejecucion.uuidCliente} sync failed: ${response.code()}")
@@ -237,6 +267,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error del servidor al subir evidencia: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "❌ Exception subiendo evidencia", e)
             Result.failure(e)
         }
@@ -267,6 +298,7 @@ class SubestacionRepositoryImpl @Inject constructor(
             }
             dataStore.edit { it[KEY_OBS_FRECUENTES] = gson.toJson(mapa) }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.w(TAG, "No se pudieron actualizar las observaciones frecuentes", e)
         }
     }
@@ -373,6 +405,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Log.w(TAG, "Elementos no disponibles: ${elementos.code()}")
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.w(TAG, "No se pudieron actualizar conjuntos y elementos", e)
         }
     }
@@ -408,6 +441,7 @@ class SubestacionRepositoryImpl @Inject constructor(
             Result.failure(Exception("No se pudieron traer las órdenes de trabajo: ${response.code()}"))
         }
     } catch (e: Exception) {
+        if (e is CancellationException) throw e
         Log.w(TAG, "Órdenes de trabajo sin actualizar (sin red?): ${e.message}")
         Result.failure(e)
     }
@@ -431,7 +465,8 @@ class SubestacionRepositoryImpl @Inject constructor(
             motivoDevolucion = motivoDevolucion,
             fotosHallazgo = evidenciasHallazgo.orEmpty().joinToString("\n") { it.rutaArchivo },
             paraCualquiera = orden.paraCualquiera == true,
-            disciplina = orden.disciplina!!
+            disciplina = orden.disciplina!!,
+            dondeProblemaJson = com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.dondeProblemaACache(dondeProblema)
         )
 
     override suspend fun sincronizarCatalogos(): Result<Unit> {
@@ -459,6 +494,7 @@ class SubestacionRepositoryImpl @Inject constructor(
 
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "❌ Exception sincronizando catálogos de subestaciones", e)
             Result.failure(e)
         }
@@ -475,6 +511,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al obtener programación: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -488,6 +525,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al obtener cumplimiento: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -501,6 +539,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al obtener cumplimiento: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -532,6 +571,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al obtener el detalle de la ejecución: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -545,6 +585,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 else -> Result.failure(Exception("Error al buscar la ejecución de la cita: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -586,6 +627,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 )
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -619,6 +661,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al sincronizar cumplimiento: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "❌ Exception sincronizando cumplimiento $anio-$mes", e)
             Result.failure(e)
         }
@@ -633,8 +676,23 @@ class SubestacionRepositoryImpl @Inject constructor(
             val result = sincronizarCumplimientoMes(anio, mes)
             if (result.isFailure) return result
         }
+        // El Home solo vuelve a bajar los 12 meses cuando esta marca envejece (ver SincronizarCumplimientoAnioUseCase).
+        try {
+            dataStore.edit { it[keyCumplimientoCompleto(anio)] = System.currentTimeMillis() }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "No se pudo guardar la hora de la descarga del cumplimiento $anio", e)
+        }
         return Result.success(Unit)
     }
+
+    override suspend fun ultimaDescargaCumplimientoAnio(anio: Int): Long? =
+        try {
+            dataStore.data.first()[keyCumplimientoCompleto(anio)]
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            null
+        }
 
     // --- Ejecuciones NO programadas cacheadas (offline-first: pestaña "Realizadas" de Pendientes) ---
 
@@ -678,6 +736,7 @@ class SubestacionRepositoryImpl @Inject constructor(
             ejecucionNoProgramadaCacheDao.reemplazarAnio(anio, entidades)
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "❌ Exception sincronizando ejecuciones no programadas $anio", e)
             Result.failure(e)
         }
@@ -699,6 +758,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al obtener el detalle de la ejecución: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "❌ Exception sincronizando detalle de ejecución $id", e)
             Result.failure(e)
         }

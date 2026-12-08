@@ -92,8 +92,10 @@ class SubestacionHomeViewModel @Inject constructor(
      * Suscribe al caché local del año en curso (Room, offline-first) y dispara un
      * refresco en segundo plano contra el backend — best-effort: si falla (sin red),
      * la pantalla se queda con los últimos KPIs cacheados en vez de quedar vacía/rota.
+     * Se llama en cada regreso a la pantalla: del cumplimiento baja el mes en curso y el año
+     * completo solo cada 6 horas; [forzarCompleto] (refresco manual) baja los 12 meses.
      */
-    fun cargar() {
+    fun cargar(forzarCompleto: Boolean = false) {
         val hoy = LocalDate.now()
         _uiState.update { it.copy(isLoading = true) }
 
@@ -143,7 +145,7 @@ class SubestacionHomeViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            sincronizarCumplimientoAnioUseCase(hoy.year)
+            sincronizarCumplimientoAnioUseCase.paraHome(forzarCompleto)
                 .onFailure { _uiState.update { it.copy(isLoading = false) } }
         }
         viewModelScope.launch {

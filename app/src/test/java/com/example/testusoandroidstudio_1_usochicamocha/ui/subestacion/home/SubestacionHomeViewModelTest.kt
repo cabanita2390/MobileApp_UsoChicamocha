@@ -2,6 +2,8 @@ package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.home
 
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.TokenManager
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.CitaProgramada
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.Disciplina
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.DisciplinasVigentes
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EstacionCatalogo
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.SincronizarCatalogosSubestacionUseCase
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerCumplimientoAnioLocalUseCase
@@ -80,10 +82,21 @@ class SubestacionHomeViewModelTest {
     fun setUp() {
         MockKAnnotations.init(this)
         Dispatchers.setMain(testDispatcher)
+        // El Home solo cuenta las citas de disciplinas con captura móvil (vienen del backend): las citas
+        // de la prueba son Civil. Es un object global: se deja vacío en tearDown.
+        DisciplinasVigentes.actualizar(
+            listOf(
+                Disciplina(
+                    codigo = "CIVIL", nombre = "Civil", sigla = "C", orden = 1, capturaMovil = true,
+                    conjuntos = Disciplina.CONJUNTOS_NO, usaElementos = false, usaEquipos = false, usaControles = false
+                )
+            )
+        )
         every { obtenerEstacionesCacheUseCase() } returns flowOf(emptyList())
         every { tokenManager.getUsername() } returns flowOf("tecnico.test")
         every { obtenerCumplimientoAnioLocalUseCase(any()) } returns flowOf(emptyList())
         coEvery { sincronizarCumplimientoAnioUseCase(any()) } returns Result.success(Unit)
+        coEvery { sincronizarCumplimientoAnioUseCase.paraHome(any()) } returns Result.success(Unit)
         every { obtenerEjecucionesNoProgramadasAnioLocalUseCase(any()) } returns flowOf(emptyList())
         coEvery { sincronizarEjecucionesNoProgramadasAnioUseCase(any()) } returns Result.success(Unit)
         coEvery { sincronizarCatalogosSubestacionUseCase() } returns Result.success(Unit)
@@ -93,6 +106,7 @@ class SubestacionHomeViewModelTest {
 
     @After
     fun tearDown() {
+        DisciplinasVigentes.actualizar(emptyList())
         Dispatchers.resetMain()
         unmockkAll()
     }
@@ -108,6 +122,21 @@ class SubestacionHomeViewModelTest {
         sincronizarOrdenesAsignadasUseCase,
         tokenManager
     )
+
+    @Test
+    fun `al volver a Home el cumplimiento se pide con la regla del Home, no los 12 meses cada vez`() = runTest {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.cargar()
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { sincronizarCumplimientoAnioUseCase.paraHome(false) }
+        coVerify(exactly = 0) { sincronizarCumplimientoAnioUseCase(any()) }
+
+        vm.cargar(forzarCompleto = true)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { sincronizarCumplimientoAnioUseCase.paraHome(true) }
+    }
 
     @Test
     fun `al abrir Home se pide el catalogo para no mostrar 0 estaciones en el primer uso`() = runTest {

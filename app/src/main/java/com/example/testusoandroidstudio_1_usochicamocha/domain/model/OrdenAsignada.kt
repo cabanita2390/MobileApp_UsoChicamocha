@@ -23,5 +23,30 @@ data class OrdenAsignada(
     /** Para cualquier operario: también les aparece a los demás hasta que alguien la registre. */
     val paraCualquiera: Boolean = false,
     /** Disciplina del hallazgo: la visita que la corrige se registra en esa disciplina. */
-    val disciplina: String = "CIVIL"
+    val disciplina: String = "CIVIL",
+    /** Elementos que la visita de origen marcó con hallazgo; vacío si no hay (o backend viejo). */
+    val dondeProblema: List<ProblemaOrden> = emptyList()
 )
+
+/** Un elemento marcado con hallazgo en la visita que originó la orden. */
+data class ProblemaOrden(
+    val conjunto: String?,
+    val equipo: String?,
+    val elemento: String,
+    val detalle: String?
+)
+
+/**
+ * Una línea como la de la web: «conjunto › equipo › elemento: detalle». El equipo se omite si no hay o
+ * se llama igual que el conjunto; «: detalle» se omite si no hay detalle.
+ */
+fun ProblemaOrden.linea(): String {
+    val partes = buildList {
+        conjunto?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+        equipo?.trim()?.takeIf { it.isNotEmpty() && !it.equals(conjunto?.trim(), ignoreCase = true) }?.let { add(it) }
+        add(elemento.trim())
+    }
+    val ruta = partes.joinToString(" › ")
+    val det = detalle?.trim()?.takeIf { it.isNotEmpty() }
+    return if (det == null) ruta else "$ruta: $det"
+}

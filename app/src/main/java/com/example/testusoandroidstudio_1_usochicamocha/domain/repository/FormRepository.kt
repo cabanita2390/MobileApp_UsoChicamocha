@@ -25,7 +25,8 @@ interface FormRepository {
     fun getPendingImagesForSync(): Flow<List<ImageForSync>>
     suspend fun syncImage(formId: Long, imageUri: String): Result<Unit>
     suspend fun markImageAsSynced(localId: Int)
-    suspend fun markImageAsSyncing(localId: Int)
+    /** true si tomó el lock de la foto; false si otra subida ya la tiene o ya subió. */
+    suspend fun markImageAsSyncing(localId: Int): Boolean
     suspend fun markImageAsNotSyncing(localId: Int)
 }
 

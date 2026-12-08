@@ -30,7 +30,7 @@ class AppDatabaseMigrationTest {
     private val nombreDb = "migracion_test.db"
 
     private companion object {
-        const val VERSION_ACTUAL = 62
+        const val VERSION_ACTUAL = 64
     }
 
     @Before
@@ -46,7 +46,8 @@ class AppDatabaseMigrationTest {
     private fun migracionesDesde(version: Int) = listOf(
         AppDatabase.MIGRATION_53_54, AppDatabase.MIGRATION_54_55, AppDatabase.MIGRATION_55_56,
         AppDatabase.MIGRATION_56_57, AppDatabase.MIGRATION_57_58, AppDatabase.MIGRATION_58_59,
-        AppDatabase.MIGRATION_59_60, AppDatabase.MIGRATION_60_61, AppDatabase.MIGRATION_61_62
+        AppDatabase.MIGRATION_59_60, AppDatabase.MIGRATION_60_61, AppDatabase.MIGRATION_61_62,
+        AppDatabase.MIGRATION_62_63, AppDatabase.MIGRATION_63_64
     ).filter { it.startVersion >= version }.toTypedArray()
 
     private fun crearBaseEnVersion(version: Int): SQLiteDatabase {
@@ -340,6 +341,81 @@ class AppDatabaseMigrationTest {
             assertTrue(marca.conHallazgo)
             assertEquals(false, marca.critico)
             assertEquals(emptyList<Any>(), marca.medidas)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_62_a_63_lo_pendiente_conserva_sus_datos_y_queda_sin_rechazo() {
+        crearBaseEnVersion(62).apply {
+            execSQL(
+                "INSERT INTO pending_mant_ejecucion (uuidCliente, fecha, mesEjecucion, semanaEjecucion, estacionId, estacionNombre, " +
+                    "tipoMantenimiento, tipoActividad, programacionId, esProgramada, resultado, observaciones, isSynced, isSyncing, syncFallido, " +
+                    "disciplina, conjuntoIds, elementoIds, elementosMarcadosJson, elementosOtrosJson, repuestosJson, lecturasHorasJson) VALUES " +
+                    "('u-3', '2026-12-05', 12, 1, 5, 'Ayalas', 'PREVENTIVO', 'INSPECCION', 84, 1, 'CONFORME', 'Sin novedad', 0, 0, 1, " +
+                    "'ELECTRICO', '8', '', '[{\"conjuntoId\":8,\"elementoId\":31}]', '', '', '')"
+            )
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(62))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase // aquí corre la migración y la validación del esquema
+            assertEquals(VERSION_ACTUAL, sqlite.version)
+            sqlite.query("SELECT errorServidor, rechazado, descartado FROM pending_mant_ejecucion WHERE uuidCliente = 'u-3'").use { c ->
+                c.moveToFirst()
+                assertTrue(c.isNull(0))
+                assertEquals(0, c.getInt(1))
+                assertEquals(0, c.getInt(2))
+            }
+            // Sigue en la cola de envío con todos sus datos.
+            val pendiente = kotlinx.coroutines.runBlocking { db.ejecucionDao().getPendingFlow().first() }.single().toDomain()
+            assertEquals("u-3", pendiente.uuidCliente)
+            assertEquals(84L, pendiente.programacionId)
+            assertEquals("Sin novedad", pendiente.observaciones)
+            assertEquals("ELECTRICO", pendiente.disciplina)
+            assertEquals(31L, pendiente.elementosMarcados.single().elementoId)
+            assertEquals(false, pendiente.rechazado)
+            assertEquals(null, pendiente.errorServidor)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_63_a_64_la_orden_asignada_conserva_sus_datos_y_queda_sin_donde_problema() {
+        crearBaseEnVersion(63).apply {
+            execSQL("INSERT INTO sesion_actual (id, usuarioId) VALUES (1, 7)")
+            execSQL(
+                "INSERT INTO mant_orden_asignada_cache (id, usuarioId, consecutivo, prioridad, fechaLimite, vencida, estacionId, " +
+                    "estacionNombre, actividadId, actividadNombre, instrucciones, hallazgoFecha, hallazgoResultado, hallazgoObservaciones, " +
+                    "motivoDevolucion, fotosHallazgo, paraCualquiera, disciplina) VALUES " +
+                    "(40, 7, 'OT-EB-0040', 'ALTA', '2026-12-10', 0, 5, 'Ayalas', 12, 'Revisión tablero', 'Cambiar breaker', " +
+                    "'2026-12-01', 'REQUIERE_INTERVENCION', 'Breaker caliente', NULL, '', 0, 'ELECTRICO')"
+            )
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(63))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase // aquí corre la migración y la validación del esquema
+            assertEquals(VERSION_ACTUAL, sqlite.version)
+            sqlite.query("SELECT dondeProblemaJson FROM mant_orden_asignada_cache WHERE id = 40").use { c ->
+                c.moveToFirst()
+                assertEquals("", c.getString(0))
+            }
+            val orden = kotlinx.coroutines.runBlocking { db.ordenAsignadaCacheDao().getById(40) }!!.toDomain()
+            assertEquals("OT-EB-0040", orden.consecutivo)
+            assertEquals("Cambiar breaker", orden.instrucciones)
+            assertEquals("ELECTRICO", orden.disciplina)
+            assertEquals(emptyList<Any>(), orden.dondeProblema)
         } finally {
             db.close()
         }

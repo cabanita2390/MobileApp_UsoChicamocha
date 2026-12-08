@@ -194,9 +194,7 @@ class FormRepositoryImpl @Inject constructor(
         imageDao.markAsSynced(localId)
     }
 
-    override suspend fun markImageAsSyncing(localId: Int) {
-        imageDao.markAsSyncing(localId)
-    }
+    override suspend fun markImageAsSyncing(localId: Int): Boolean = imageDao.markAsSyncing(localId) == 1
 
     override suspend fun markImageAsNotSyncing(localId: Int) {
         imageDao.markAsNotSyncing(localId)
