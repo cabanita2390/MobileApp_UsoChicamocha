@@ -155,6 +155,12 @@ internal fun TarjetaResumen(uiState: CapturaUiState, responsable: String) {
         Fila("Responsable", responsable.ifBlank { "—" })
         if (uiState.esEdicion) Fila("Editado por", uiState.responsableNombre.ifBlank { "—" })
         Fila("Tipo", "${L_ACT[uiState.tipoActividad] ?: uiState.tipoActividad} · ${L_MANT[uiState.tipoMantenimiento] ?: uiState.tipoMantenimiento}")
+        if (uiState.pideMotivoRetraso) {
+            textoRetraso(uiState.retraso, uiState.opcionesMotivoRetraso)?.let { motivo ->
+                val mes = uiState.mesProgramado?.takeIf { !uiState.esEdicion && it in 1..12 }
+                Fila("Retraso", motivo, color = SubestacionColors.Red, debajo = mes?.let { "Era para ${nombreMes(it).lowercase()}" })
+            }
+        }
         Spacer(Modifier.height(6.dp))
 
         if (uiState.conIntervenido) {
@@ -267,10 +273,15 @@ private fun Seccion(titulo: String) {
 }
 
 @Composable
-private fun Fila(etiqueta: String, valor: String) {
+private fun Fila(etiqueta: String, valor: String, color: Color = SubestacionColors.TextPrimary, debajo: String? = null) {
     Row(Modifier.fillMaxWidth().padding(16.dp, 5.dp)) {
         Text(etiqueta, color = SubestacionColors.TextMeta, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, modifier = Modifier.width(96.dp))
-        Text(valor, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, lineHeight = 16.sp, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(valor, color = color, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, lineHeight = 16.sp)
+            debajo?.let {
+                Text(it, color = SubestacionColors.TextMeta, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, lineHeight = 15.sp)
+            }
+        }
     }
 }
 

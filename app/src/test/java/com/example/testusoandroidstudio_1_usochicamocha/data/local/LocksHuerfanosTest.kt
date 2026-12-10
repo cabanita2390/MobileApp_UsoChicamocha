@@ -87,7 +87,7 @@ class LocksHuerfanosTest {
         ApplicationProvider.getApplicationContext(), ejecucionDao, db.estacionCacheDao(), db.actividadCacheDao(),
         imageDao, api, db.cumplimientoCacheDao(), db.ejecucionDetalleCacheDao(), db.ejecucionNoProgramadaCacheDao(),
         db.ordenAsignadaCacheDao(), mockk(relaxed = true), db.itemIntervenidoCacheDao(), db.disciplinaCacheDao(),
-            db.conjuntoElementoCacheDao(), db.equipoCacheDao()
+            db.conjuntoElementoCacheDao(), db.equipoCacheDao(), db.motivoRetrasoCacheDao()
     )
 
     @Test

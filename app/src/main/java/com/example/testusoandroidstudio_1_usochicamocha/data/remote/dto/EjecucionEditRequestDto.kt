@@ -29,5 +29,11 @@ data class EjecucionEditRequestDto(
     @SerializedName("elementosOtros") val elementosOtros: List<ElementoOtroDto>? = null,
     /** Hoja de vida. null = el servidor los deja como estaban; lista vacía = se quitan. */
     @SerializedName("repuestos") val repuestos: List<RepuestoVisitaDto>? = null,
-    @SerializedName("lecturasHoras") val lecturasHoras: List<LecturaHorasDto>? = null
+    @SerializedName("lecturasHoras") val lecturasHoras: List<LecturaHorasDto>? = null,
+    /**
+     * Motivo del retraso. Ambos null = no cambia; id = ese motivo; id null + texto = «Otro motivo»;
+     * id null + "" = se quita.
+     */
+    @SerializedName("motivoRetrasoId") val motivoRetrasoId: Long? = null,
+    @SerializedName("motivoRetrasoDetalle") val motivoRetrasoDetalle: String? = null
 )

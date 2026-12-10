@@ -184,6 +184,7 @@ private fun DetalleContenido(d: EjecucionDetalle, disciplinas: List<Disciplina>,
                 )
                 // Mismo vocabulario que la web: Cronograma o Imprevisto.
                 FilaDetalle("Origen", if (d.esProgramada) "Cronograma · venía de una cita" else "Imprevisto · sin cita del cronograma")
+                d.textoMotivoRetraso?.let { FilaDetalle("Motivo del retraso", it) }
                 // "No programado" ya lo dice el Origen; solo se muestra el motivo si es otro.
                 if (d.actividadId == null && !d.motivoNoCatalogado.isNullOrBlank() && d.motivoNoCatalogado != "NO_PROGRAMADO") {
                     FilaDetalle("Motivo", L_MOT[d.motivoNoCatalogado] ?: d.motivoNoCatalogado)

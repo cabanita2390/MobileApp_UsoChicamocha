@@ -56,7 +56,10 @@ data class EjecucionEntity(
     /** El servidor lo rechazó (4xx): ya no se reintenta solo; la Cola deja reintentarlo o descartarlo. */
     @ColumnInfo(defaultValue = "0") val rechazado: Boolean = false,
     /** El técnico lo descartó desde la Cola: ya no se envía ni se muestra (borrado lógico, nunca DELETE). */
-    @ColumnInfo(defaultValue = "0") val descartado: Boolean = false
+    @ColumnInfo(defaultValue = "0") val descartado: Boolean = false,
+    /** Cita vencida (Room 65): motivo del catálogo, o null con el texto de «Otro motivo» en [motivoRetrasoDetalle]. */
+    val motivoRetrasoId: Long? = null,
+    val motivoRetrasoDetalle: String? = null
 )
 
 private val gsonMarcas = com.google.gson.Gson()
@@ -136,6 +139,8 @@ fun EjecucionEntity.toDomain(): Ejecucion {
         repuestos = repuestosDeJson(repuestosJson),
         lecturasHoras = lecturasDeJson(lecturasHorasJson),
         errorServidor = errorServidor,
-        rechazado = rechazado
+        rechazado = rechazado,
+        motivoRetrasoId = motivoRetrasoId,
+        motivoRetrasoDetalle = motivoRetrasoDetalle
     )
 }

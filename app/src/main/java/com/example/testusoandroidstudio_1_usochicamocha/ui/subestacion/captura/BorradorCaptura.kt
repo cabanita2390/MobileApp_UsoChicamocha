@@ -56,7 +56,12 @@ internal data class BorradorCaptura(
      */
     val componenteCritico: Boolean? = null,
     /** El uuidCliente de la captura (nulo en borradores anteriores: se queda el del formulario). */
-    val uuidCliente: String? = null
+    val uuidCliente: String? = null,
+    /** La cita enlazada estaba vencida y lo elegido en «¿Por qué no se hizo a tiempo?» (nulos en borradores anteriores). */
+    val citaVencida: Boolean? = null,
+    val retrasoMotivoId: Long? = null,
+    val retrasoOtro: Boolean? = null,
+    val retrasoTexto: String? = null
 ) {
     /** Tiene algo que valga la pena retomar (Gson deja null los textos que falten, por eso el `as String?`). */
     val tieneAlgo: Boolean
@@ -119,6 +124,9 @@ internal data class BorradorCaptura(
         horasConfirmadas = horas.orEmpty().filter { it.confirmada }.map { it.equipoId }.toSet(),
         componenteCritico = componenteCritico == true,
         uuidCliente = uuidCliente ?: s.uuidCliente,
+        // Borrador anterior (sin el dato): se queda lo que dijo la ruta de la cita.
+        citaVencida = citaVencida ?: s.citaVencida,
+        retraso = EleccionRetraso(motivoId = retrasoMotivoId, otro = retrasoOtro == true, texto = retrasoTexto ?: ""),
         criticos = marcas.orEmpty().filter { it.critico }.map { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) }.toSet(),
         // Gson deja null "medidas" en borradores anteriores aunque el tipo diga que no.
         medidasEscritas = marcas.orEmpty().mapNotNull { m ->
@@ -173,7 +181,11 @@ internal data class BorradorCaptura(
             },
             horas = s.horasEscritas.map { (id, texto) -> HorasBorrador(id, texto, id in s.horasConfirmadas) },
             componenteCritico = s.componenteCritico,
-            uuidCliente = s.uuidCliente
+            uuidCliente = s.uuidCliente,
+            citaVencida = s.citaVencida,
+            retrasoMotivoId = s.retraso.motivoId,
+            retrasoOtro = s.retraso.otro,
+            retrasoTexto = s.retraso.texto
         )
 
         fun desdeJson(json: String?): BorradorCaptura? =

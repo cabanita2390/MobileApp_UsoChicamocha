@@ -96,6 +96,8 @@ class CapturaViewModelTest {
     @MockK
     lateinit var obtenerEquiposUseCase: com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerEquiposUseCase
     @MockK
+    lateinit var obtenerMotivosRetrasoUseCase: com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerMotivosRetrasoUseCase
+    @MockK
     lateinit var borradoresCaptura: com.example.testusoandroidstudio_1_usochicamocha.data.local.BorradoresCaptura
 
     private lateinit var viewModel: CapturaViewModel
@@ -144,6 +146,7 @@ class CapturaViewModelTest {
         coEvery { obtenerOrdenAsignadaUseCase(7L) } returns orden
         every { obtenerItemsIntervenidosUseCase() } returns flowOf(emptyList())
         every { obtenerEquiposUseCase() } returns flowOf(emptyList())
+        every { obtenerMotivosRetrasoUseCase() } returns flowOf(emptyList())
         coEvery { borradoresCaptura.leer(any()) } returns null
         coEvery { borradoresCaptura.guardar(any(), any()) } just Runs
         coEvery { borradoresCaptura.borrar(any()) } just Runs
@@ -165,6 +168,7 @@ class CapturaViewModelTest {
             obtenerOrdenAsignadaUseCase,
             obtenerItemsIntervenidosUseCase,
             obtenerEquiposUseCase,
+            obtenerMotivosRetrasoUseCase,
             borradoresCaptura,
             savedStateHandle
         )
@@ -608,6 +612,149 @@ class CapturaViewModelTest {
         assertEquals(100L, guardada?.programacionId)
     }
 
+    // ---- «¿Por qué no se hizo a tiempo?» (cita vencida) ----
+
+    private val motivoRepuestos = com.example.testusoandroidstudio_1_usochicamocha.domain.model.MotivoRetraso(1L, "Faltaron repuestos o materiales", 1)
+
+    @Test
+    fun `cita vencida no deja pasar del paso de la cita sin motivo y lo envia en la cola`() = runTest {
+        var guardada: Ejecucion? = null
+        coEvery { guardarEjecucionLocalUseCase(any(), any()) } answers { guardada = firstArg() }
+        every { obtenerMotivosRetrasoUseCase() } returns flowOf(listOf(motivoRepuestos))
+        createViewModel()
+        viewModel.cargarDesdeCita(
+            programacionId = 100L, estacionId = estacion.id, actividadId = actividad.id,
+            esInspeccion = true, vencida = true, mesProgramado = 10
+        )
+        advanceUntilIdle()
+        val s = viewModel.uiState.value
+        assertTrue(s.pideMotivoRetraso)
+        assertEquals("Elige por qué se retrasó", s.faltaRetraso)
+        assertFalse(viewModel.esPasoValido(1))
+        viewModel.onSiguiente()
+        assertEquals(1, viewModel.uiState.value.currentStep)
+
+        viewModel.onMotivoRetrasoOtro()
+        assertEquals("Escribe el motivo", viewModel.uiState.value.faltaRetraso)
+        viewModel.onMotivoRetrasoElegido(motivoRepuestos.id)
+        assertTrue(viewModel.esPasoValido(1))
+
+        viewModel.onSiguiente()
+        viewModel.onResultadoChange("CONFORME")
+        viewModel.onObservacionesChange("Todo en orden")
+        viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.saveCompleted)
+        assertEquals(1L, guardada?.motivoRetrasoId)
+        assertNull(guardada?.motivoRetrasoDetalle)
+    }
+
+    @Test
+    fun `otro motivo viaja como texto sin id`() = runTest {
+        var guardada: Ejecucion? = null
+        coEvery { guardarEjecucionLocalUseCase(any(), any()) } answers { guardada = firstArg() }
+        createViewModel()
+        viewModel.cargarDesdeCita(
+            programacionId = 100L, estacionId = estacion.id, actividadId = actividad.id,
+            esInspeccion = true, vencida = true
+        )
+        viewModel.onMotivoRetrasoOtro()
+        viewModel.onMotivoRetrasoTexto("  Paro de transporte  ")
+        viewModel.onSiguiente()
+        viewModel.onResultadoChange("CONFORME")
+        viewModel.onObservacionesChange("Todo en orden")
+        viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.saveCompleted)
+        assertNull(guardada?.motivoRetrasoId)
+        assertEquals("Paro de transporte", guardada?.motivoRetrasoDetalle)
+    }
+
+    @Test
+    fun `cita a tiempo no pregunta el motivo y lo envia vacio`() = runTest {
+        var guardada: Ejecucion? = null
+        coEvery { guardarEjecucionLocalUseCase(any(), any()) } answers { guardada = firstArg() }
+        createViewModel()
+        viewModel.cargarDesdeCita(
+            programacionId = 100L, estacionId = estacion.id, actividadId = actividad.id,
+            esInspeccion = true, vencida = false
+        )
+        assertFalse(viewModel.uiState.value.pideMotivoRetraso)
+        assertTrue(viewModel.esPasoValido(1))
+        viewModel.onSiguiente()
+        viewModel.onResultadoChange("CONFORME")
+        viewModel.onObservacionesChange("Todo en orden")
+        viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.saveCompleted)
+        assertNull(guardada?.motivoRetrasoId)
+        assertNull(guardada?.motivoRetrasoDetalle)
+    }
+
+    @Test
+    fun `una orden de trabajo vencida no pregunta el motivo`() = runTest {
+        createViewModel()
+        viewModel.cargarDesdeOrden(7L)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.pideMotivoRetraso)
+    }
+
+    @Test
+    fun `vincular una cita sugerida vencida vuelve al paso de la cita y pide el motivo`() = runTest {
+        coEvery { obtenerPendientesUseCase(any(), any()) } returns Result.success(listOf(citaCoincide))
+        createViewModel()
+        viewModel.onEstacionSeleccionada(estacion)
+        advanceUntilIdle()
+        viewModel.onSiguiente()
+        viewModel.onTipoActividadChange("INSPECCION")
+        viewModel.onTipoMantenimientoChange("CORRECTIVO")
+        viewModel.onActividadSeleccionada(actividad)
+        advanceUntilIdle()
+        // La cita sugerida se marca vencida a mano (con una cita real del mes pasado, en enero no calzaría el año).
+        val forzada = viewModel.uiState.value.copy(citaSugerida = citaCoincide, citaSugeridaEstado = EstadoCita.VENCIDA)
+        val campo = CapturaViewModel::class.java.getDeclaredField("_uiState").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (campo.get(viewModel) as kotlinx.coroutines.flow.MutableStateFlow<CapturaUiState>).value = forzada
+
+        viewModel.vincularCitaSugerida()
+
+        val s = viewModel.uiState.value
+        assertEquals(1, s.currentStep)
+        assertEquals(PASO_CITA, s.pasoActual)
+        assertTrue(s.pideMotivoRetraso)
+        assertEquals(citaCoincide.mes, s.mesProgramado)
+        assertFalse(viewModel.esPasoValido(1))
+    }
+
+    @Test
+    fun `el borrador guarda y restaura la eleccion del retraso`() {
+        val s = CapturaUiState(programacionId = 100L, citaVencida = true, retraso = EleccionRetraso(otro = true, texto = "Paro"))
+        val vuelta = BorradorCaptura.desdeJson(BorradorCaptura.de(s).aJson())!!.aplicarA(CapturaUiState())
+        assertTrue(vuelta.citaVencida)
+        assertEquals(EleccionRetraso(otro = true, texto = "Paro"), vuelta.retraso)
+        assertTrue(vuelta.pideMotivoRetraso)
+    }
+
+    @Test
+    fun `un borrador anterior sin el dato conserva que la cita vencio`() {
+        val viejo = BorradorCaptura.desdeJson("""{"currentStep":1,"programacionId":100,"fecha":"2026-12-10","estacionNombre":"","mesEjecucion":12,"semanaEjecucion":2,"periodoAjustadoManualmente":false,"tipoActividad":"INSPECCION","tipoMantenimiento":"CORRECTIVO","modoLibre":false,"descripcionLibre":"","resultado":"","observaciones":"","fotos":[]}""")!!
+        val s = viejo.aplicarA(CapturaUiState(citaVencida = true))
+        assertTrue(s.citaVencida)
+        assertEquals(EleccionRetraso(), s.retraso)
+    }
+
     @Test
     fun `modo cita vencida sugiere correctivo`() = runTest {
         createViewModel()
@@ -832,6 +979,56 @@ class CapturaViewModelTest {
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.periodoAjustadoManualmente)
         assertEquals(8, viewModel.uiState.value.mesEjecucion)
+    }
+
+    @Test
+    fun `editar un registro con motivo de retraso lo precarga y envia el que quede`() = runTest {
+        val detalle = detalleFixture().copy(motivoRetrasoId = 9L, motivoRetraso = "Motivo retirado")
+        var edicionEnviada: EjecucionEdicion? = null
+        coEvery { obtenerDetalleEjecucionUseCase(any()) } returns Result.success(detalle)
+        coEvery { editarEjecucionUseCase(any(), any()) } answers { edicionEnviada = secondArg(); Result.success(detalle) }
+        every { obtenerMotivosRetrasoUseCase() } returns flowOf(listOf(motivoRepuestos))
+        createViewModel()
+
+        viewModel.cargarParaEditar(1L)
+        advanceUntilIdle()
+        val s = viewModel.uiState.value
+        assertTrue(s.pideMotivoRetraso)
+        assertEquals(PASO_CONTEXTO, s.pasoRetraso)
+        assertEquals(EleccionRetraso(motivoId = 9L), s.retraso)
+        // El motivo del registro sigue en la lista aunque ya no esté en el teléfono.
+        assertEquals(listOf(1L, 9L), s.opcionesMotivoRetraso.map { it.id })
+
+        viewModel.onMotivoRetrasoOtro()
+        assertFalse(viewModel.esPasoValido(1))
+        viewModel.onMotivoRetrasoTexto("Lluvias")
+        viewModel.onMotivoEdicionChange("Se corrigió el motivo del retraso en campo")
+        repeat(4) { viewModel.onSiguiente() }
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.saveCompleted)
+        assertNull(edicionEnviada?.motivoRetrasoId)
+        assertEquals("Lluvias", edicionEnviada?.motivoRetrasoDetalle)
+    }
+
+    @Test
+    fun `editar un registro sin motivo no muestra el bloque y envia ambos null`() = runTest {
+        val detalle = detalleFixture()
+        var edicionEnviada: EjecucionEdicion? = null
+        coEvery { obtenerDetalleEjecucionUseCase(any()) } returns Result.success(detalle)
+        coEvery { editarEjecucionUseCase(any(), any()) } answers { edicionEnviada = secondArg(); Result.success(detalle) }
+        createViewModel()
+
+        viewModel.cargarParaEditar(1L)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.pideMotivoRetraso)
+        viewModel.onMotivoEdicionChange("Se corrigió el resultado reportado en campo")
+        repeat(4) { viewModel.onSiguiente() }
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.saveCompleted)
+        assertNull(edicionEnviada?.motivoRetrasoId)
+        assertNull(edicionEnviada?.motivoRetrasoDetalle)
     }
 
     private fun detalleFixture() = EjecucionDetalle(

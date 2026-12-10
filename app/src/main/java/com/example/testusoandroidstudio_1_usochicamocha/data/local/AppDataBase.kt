@@ -79,9 +79,10 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ItemIntervenidoCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.DisciplinaCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ConjuntoElementoCacheEntity::class,
-        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class
+        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class,
+        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.MotivoRetrasoCacheEntity::class
     ],
-    version = 64,
+    version = 65,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1062,6 +1063,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * «¿Por qué no se hizo a tiempo?» de una cita vencida: el catálogo de motivos (se llena con la próxima
+         * descarga) y el motivo elegido en la visita encolada. Lo que ya está en cola queda sin motivo (null).
+         */
+        val MIGRATION_64_65 = object : Migration(64, 65) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mant_motivo_retraso_cache` (`id` INTEGER NOT NULL, `nombre` TEXT NOT NULL, " +
+                        "`orden` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `motivoRetrasoId` INTEGER")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `motivoRetrasoDetalle` TEXT")
+            }
+        }
+
         /** Vida útil de «Se cambió completo» (backend V58): se llena con la próxima descarga del catálogo. */
         val MIGRATION_59_60 = object : Migration(59, 60) {
             override fun migrate(database: SupportSQLiteDatabase) {
@@ -1107,4 +1123,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun disciplinaCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.DisciplinaCacheDao
     abstract fun conjuntoElementoCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ConjuntoElementoCacheDao
     abstract fun equipoCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.EquipoCacheDao
+    abstract fun motivoRetrasoCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.MotivoRetrasoCacheDao
 }

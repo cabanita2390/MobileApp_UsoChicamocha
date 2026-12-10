@@ -57,7 +57,10 @@ data class Ejecucion(
     val lecturasHoras: List<LecturaHoras> = emptyList(),
     /** El servidor rechazó el registro (4xx): no se reintenta solo. [errorServidor] dice por qué. */
     val rechazado: Boolean = false,
-    val errorServidor: String? = null
+    val errorServidor: String? = null,
+    /** Cita vencida: motivo del catálogo, o null con el texto de «Otro motivo» en [motivoRetrasoDetalle]. */
+    val motivoRetrasoId: Long? = null,
+    val motivoRetrasoDetalle: String? = null
 )
 
 fun Ejecucion.toEntity(): EjecucionEntity {
@@ -92,6 +95,8 @@ fun Ejecucion.toEntity(): EjecucionEntity {
         elementosMarcadosJson = marcasAJson(elementosMarcados),
         elementosOtrosJson = otrosAJson(elementosOtros),
         repuestosJson = repuestosAJson(repuestos),
-        lecturasHorasJson = lecturasAJson(lecturasHoras)
+        lecturasHorasJson = lecturasAJson(lecturasHoras),
+        motivoRetrasoId = motivoRetrasoId,
+        motivoRetrasoDetalle = motivoRetrasoDetalle
     )
 }

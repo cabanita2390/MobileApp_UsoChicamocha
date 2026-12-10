@@ -32,8 +32,16 @@ data class EjecucionDetalle(
     val elementoOtro: String? = null,
     /** Hoja de vida: repuestos cambiados y horas leídas; vacíos en registros anteriores. */
     val repuestos: List<RepuestoDetalle> = emptyList(),
-    val lecturasHoras: List<LecturaDetalle> = emptyList()
-)
+    val lecturasHoras: List<LecturaDetalle> = emptyList(),
+    /** Cita vencida: el motivo del catálogo (id y nombre) o el texto de «Otro motivo»; nulos si no hubo retraso. */
+    val motivoRetrasoId: Long? = null,
+    val motivoRetraso: String? = null,
+    val motivoRetrasoDetalle: String? = null
+) {
+    /** Lo que se muestra del retraso: el nombre del motivo o el texto de «Otro motivo»; null si no hay. */
+    val textoMotivoRetraso: String?
+        get() = motivoRetraso?.takeIf { motivoRetrasoId != null && it.isNotBlank() } ?: motivoRetrasoDetalle?.takeIf { it.isNotBlank() }
+}
 
 /** Un repuesto cambiado, como quedó en el servidor (con su próximo cambio ya calculado). */
 data class RepuestoDetalle(

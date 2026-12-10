@@ -156,6 +156,10 @@ interface ApiService {
     @GET("v1/substation/disciplinas")
     suspend fun getDisciplinasSubestacion(): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.DisciplinaDto>>
 
+    /** Motivos de retraso de una cita vencida (por defecto solo los activos, por orden). */
+    @GET("v1/substation/motivos-retraso")
+    suspend fun getMotivosRetrasoSubestacion(): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.MotivoRetrasoDto>>
+
     @GET("v1/substation/estaciones")
     suspend fun getEstacionesSubestacion(): Response<List<EstacionDto>>
 

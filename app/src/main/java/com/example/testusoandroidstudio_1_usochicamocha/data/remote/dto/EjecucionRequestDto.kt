@@ -31,7 +31,13 @@ data class EjecucionRequestDto(
     @SerializedName("elementosOtros") val elementosOtros: List<ElementoOtroDto>? = null,
     /** Hoja de vida (backend V55): repuestos cambiados y horas leídas; null = ninguno. */
     @SerializedName("repuestos") val repuestos: List<RepuestoVisitaDto>? = null,
-    @SerializedName("lecturasHoras") val lecturasHoras: List<LecturaHorasDto>? = null
+    @SerializedName("lecturasHoras") val lecturasHoras: List<LecturaHorasDto>? = null,
+    /**
+     * Cita vencida: por qué no se hizo a tiempo. Del catálogo = id y detalle null; «Otro motivo» = id null y
+     * el texto (máx. 300). Ambos null si la cita no estaba vencida (el servidor no los exige).
+     */
+    @SerializedName("motivoRetrasoId") val motivoRetrasoId: Long? = null,
+    @SerializedName("motivoRetrasoDetalle") val motivoRetrasoDetalle: String? = null
 )
 
 /** Espejo de ElementoMarcadoRequest del backend. */

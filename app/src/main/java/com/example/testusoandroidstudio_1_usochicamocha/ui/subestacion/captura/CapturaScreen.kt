@@ -271,6 +271,7 @@ fun CapturaScreen(
                         SubestacionType.Hint(uiState.errorEdicion!!, color = SubestacionColors.Red, modifier = Modifier.padding(bottom = 8.dp))
                     }
                     val label = when {
+                        uiState.pasoActual == uiState.pasoRetraso && uiState.faltaRetraso != null -> uiState.faltaRetraso!!
                         uiState.pasoActual == PASO_INTERVENIDO -> when {
                             uiState.conjuntoObligatorio && !uiState.hayConjunto -> "Marca al menos un conjunto"
                             uiState.conjuntosSinElegir.isNotEmpty() ->
@@ -545,6 +546,8 @@ private fun PeriodoEjecucionSection(uiState: CapturaUiState, viewModel: CapturaV
 @Composable
 private fun PasoContexto(uiState: CapturaUiState, viewModel: CapturaViewModel) {
     LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Al editar un registro que ya traía motivo de retraso: precargado y editable, antes de la fecha.
+        if (uiState.esEdicion && uiState.pideMotivoRetraso) item { BloqueRetraso(uiState, viewModel) }
         item { FechaEjecucionField(uiState.fecha, viewModel::onFechaChange) }
         item { PeriodoEjecucionSection(uiState, viewModel) }
         if (uiState.esEdicion) {
@@ -990,6 +993,8 @@ private fun PasoCita(uiState: CapturaUiState, viewModel: CapturaViewModel) {
                 }
             }
         }
+        // Cita vencida: por qué no se hizo a tiempo (obligatorio para continuar).
+        if (uiState.pideMotivoRetraso) item { BloqueRetraso(uiState, viewModel) }
         item { FechaEjecucionField(uiState.fecha, viewModel::onFechaChange) }
         item { PeriodoEjecucionSection(uiState, viewModel) }
         item { TipoActividadSection(uiState, viewModel, titulo = "Tipo de actividad realizada") }

@@ -69,7 +69,8 @@ class SubestacionRepositoryImpl @Inject constructor(
     private val itemIntervenidoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ItemIntervenidoCacheDao,
     private val disciplinaCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.DisciplinaCacheDao,
     private val conjuntoElementoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ConjuntoElementoCacheDao,
-    private val equipoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.EquipoCacheDao
+    private val equipoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.EquipoCacheDao,
+    private val motivoRetrasoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.MotivoRetrasoCacheDao
 ) : SubestacionRepository {
 
     init {
@@ -207,7 +208,9 @@ class SubestacionRepositoryImpl @Inject constructor(
                 elementosMarcados = ejecucion.elementosMarcados.map { it.toDto() }.takeIf { it.isNotEmpty() },
                 elementosOtros = ejecucion.elementosOtros.map { it.toDto() }.takeIf { it.isNotEmpty() },
                 repuestos = ejecucion.repuestos.map { it.toDto() }.takeIf { it.isNotEmpty() },
-                lecturasHoras = ejecucion.lecturasHoras.map { it.toDto() }.takeIf { it.isNotEmpty() }
+                lecturasHoras = ejecucion.lecturasHoras.map { it.toDto() }.takeIf { it.isNotEmpty() },
+                motivoRetrasoId = ejecucion.motivoRetrasoId,
+                motivoRetrasoDetalle = ejecucion.motivoRetrasoDetalle?.trim()?.takeIf { ejecucion.motivoRetrasoId == null && it.isNotEmpty() }
             )
             val response = apiService.registrarEjecucionSubestacion(request)
 
@@ -362,6 +365,29 @@ class SubestacionRepositoryImpl @Inject constructor(
         }
     }
 
+    /** Motivos de retraso activos guardados en el teléfono, por orden. */
+    override fun getMotivosRetrasoCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.MotivoRetraso>> =
+        motivoRetrasoCacheDao.getAllFlow().map { filas -> filas.map { it.toDomain() } }
+
+    /**
+     * Motivos de «¿Por qué no se hizo a tiempo?». No es crítico: si falla (sin red, backend sin el catálogo)
+     * se conservan los últimos guardados y la pantalla igual ofrece «Otro motivo».
+     */
+    private suspend fun sincronizarMotivosRetraso() {
+        try {
+            val r = apiService.getMotivosRetrasoSubestacion()
+            val body = r.body()
+            if (r.isSuccessful && body != null) {
+                motivoRetrasoCacheDao.reemplazar(body.mapNotNull { it.toEntity() })
+            } else {
+                Log.w(TAG, "Motivos de retraso no disponibles: ${r.code()}")
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "No se pudieron actualizar los motivos de retraso", e)
+        }
+    }
+
     /**
      * Disciplinas y lo que hace cada una. Si falla (sin red, backend anterior a V53) se conservan las
      * últimas guardadas: sin ellas la app no sabría qué disciplinas registrar.
@@ -491,6 +517,7 @@ class SubestacionRepositoryImpl @Inject constructor(
             sincronizarObservacionesFrecuentes()
             sincronizarItemsIntervenidos()
             sincronizarEquipos()
+            sincronizarMotivosRetraso()
 
             Result.success(Unit)
         } catch (e: Exception) {
@@ -611,7 +638,9 @@ class SubestacionRepositoryImpl @Inject constructor(
                 elementosMarcados = edicion.elementosMarcados?.map { it.toDto() },
                 elementosOtros = edicion.elementosOtros?.map { it.toDto() },
                 repuestos = edicion.repuestos?.map { it.toDto() },
-                lecturasHoras = edicion.lecturasHoras?.map { it.toDto() }
+                lecturasHoras = edicion.lecturasHoras?.map { it.toDto() },
+                motivoRetrasoId = edicion.motivoRetrasoId,
+                motivoRetrasoDetalle = edicion.motivoRetrasoDetalle
             )
             val response = apiService.editarEjecucionSubestacion(id, request)
             if (response.isSuccessful && response.body() != null) {

@@ -58,6 +58,8 @@ interface SubestacionRepository {
 
     /** Equipos de cada estación guardados en el teléfono (Motor 3…), con su última lectura de horas. */
     fun getEquiposCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo>>
+    /** Motivos de retraso de una cita vencida guardados en el teléfono (solo activos, por orden). */
+    fun getMotivosRetrasoCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.MotivoRetraso>>
     suspend fun sincronizarCatalogos(): Result<Unit>
     /** Top de observaciones por disciplina y tipo de actividad (clave: "ELECTRICO:INSPECCION", ver [claveObsFrecuentes]), del último sync. */
     fun getObservacionesFrecuentes(): Flow<Map<String, List<String>>>

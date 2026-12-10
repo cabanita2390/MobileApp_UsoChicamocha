@@ -56,7 +56,11 @@ data class EjecucionResponseDto(
     @SerializedName("elementoOtro") val elementoOtro: String? = null,
     // Hoja de vida (backend V55). Nulos en backends anteriores y detalles ya cacheados.
     @SerializedName("repuestos") val repuestos: List<RepuestoVisitaResponseDto>? = null,
-    @SerializedName("lecturasHoras") val lecturasHoras: List<LecturaHorasResponseDto>? = null
+    @SerializedName("lecturasHoras") val lecturasHoras: List<LecturaHorasResponseDto>? = null,
+    /** Cita vencida: motivo del catálogo (id y nombre) o el texto de «Otro motivo». Nulos si no hubo retraso. */
+    @SerializedName("motivoRetrasoId") val motivoRetrasoId: Long? = null,
+    @SerializedName("motivoRetraso") val motivoRetraso: String? = null,
+    @SerializedName("motivoRetrasoDetalle") val motivoRetrasoDetalle: String? = null
 )
 
 data class ItemRefDto(
@@ -174,7 +178,9 @@ fun EjecucionResponseDto.toEntity(localId: Int): EjecucionEntity {
         ),
         lecturasHorasJson = com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.lecturasAJson(
             lecturasHoras.orEmpty().map { com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaHoras(it.equipoId, it.horas) }
-        )
+        ),
+        motivoRetrasoId = motivoRetrasoId,
+        motivoRetrasoDetalle = motivoRetrasoDetalle
     )
 }
 
@@ -221,7 +227,10 @@ fun EjecucionResponseDto.toDomain(): EjecucionDetalle {
                 proximoCambioFecha = r.proximoCambioFecha, proximoCambioHoras = r.proximoCambioHoras
             )
         },
-        lecturasHoras = lecturasHoras.orEmpty().map { LecturaDetalle(it.equipoId, it.equipoNombre, it.horas, it.sospechosa == true) }
+        lecturasHoras = lecturasHoras.orEmpty().map { LecturaDetalle(it.equipoId, it.equipoNombre, it.horas, it.sospechosa == true) },
+        motivoRetrasoId = motivoRetrasoId,
+        motivoRetraso = motivoRetraso?.takeIf { it.isNotBlank() },
+        motivoRetrasoDetalle = motivoRetrasoDetalle?.takeIf { it.isNotBlank() }
     )
 }
 

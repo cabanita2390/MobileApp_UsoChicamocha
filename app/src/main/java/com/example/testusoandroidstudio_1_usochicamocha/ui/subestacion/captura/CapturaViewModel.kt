@@ -127,6 +127,18 @@ data class CapturaUiState(
     val citaSugerida: CitaProgramada? = null,
     val citaSugeridaEstado: EstadoCita? = null,
 
+    // «¿Por qué no se hizo a tiempo?»: la visita queda en una cita VENCIDA (ver `pideMotivoRetraso`).
+    /** La cita enlazada estaba vencida (llega por la ruta o al vincular la cita sugerida). */
+    val citaVencida: Boolean = false,
+    /** Lo elegido: un motivo del catálogo o «Otro motivo» con su texto. */
+    val retraso: EleccionRetraso = EleccionRetraso(),
+    /** Motivos activos guardados en el teléfono (mant_motivo_retraso_cache), por orden. */
+    val motivosRetraso: List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.MotivoRetraso> = emptyList(),
+    /** Al editar: el registro trae motivo de retraso (solo entonces aparece el bloque). */
+    val retrasoEnEdicion: Boolean = false,
+    /** Al editar: nombre del motivo que trae el registro (por si ya no está en el teléfono). */
+    val motivoRetrasoNombreEdicion: String? = null,
+
     // Paso «¿Qué se intervino?»: conjuntos marcados y, dentro de cada uno, sus elementos.
     val conjuntosSeleccionados: Set<Long> = emptySet(),
     val conjuntoOtroActivo: Boolean = false,
@@ -216,6 +228,27 @@ data class CapturaUiState(
 
     /** Corrección de un hallazgo con una orden de trabajo (ver `ordenId`). */
     val ordenMode: Boolean get() = ordenId != null
+
+    /**
+     * Se pregunta «¿Por qué no se hizo a tiempo?». Visita nueva: enlazada a una cita vencida del cronograma
+     * (no una orden de trabajo). Edición: solo si el registro ya traía motivo.
+     */
+    val pideMotivoRetraso: Boolean
+        get() = if (esEdicion) retrasoEnEdicion else citaVencida && citaMode && !ordenMode
+
+    /** Paso donde va el bloque: en la cita (visita nueva) o en Contexto, antes de la fecha (edición). */
+    val pasoRetraso: String get() = if (esEdicion) PASO_CONTEXTO else PASO_CITA
+
+    /** Los motivos a ofrecer (sin «Otro motivo», que la pantalla agrega al final). */
+    val opcionesMotivoRetraso: List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.MotivoRetraso>
+        get() = opcionesRetraso(motivosRetraso, retraso.motivoId.takeIf { esEdicion }, motivoRetrasoNombreEdicion)
+
+    /** Texto del botón mientras falta el motivo; null = no se pregunta o ya está. */
+    val faltaRetraso: String? get() = if (pideMotivoRetraso) faltaMotivoRetraso(retraso) else null
+
+    /** (motivoRetrasoId, motivoRetrasoDetalle) a enviar; ambos null si no se pregunta. */
+    val retrasoAEnviar: Pair<Long?, String?>
+        get() = if (pideMotivoRetraso) motivoRetrasoAEnviar(retraso) else null to null
 
     /** Toda visita nueva lleva al menos una foto, también si quedó Conforme (decisión 01/12/2026). Al editar no se tocan fotos. */
     val fotoObligatoria: Boolean get() = !esEdicion
@@ -617,6 +650,7 @@ class CapturaViewModel @Inject constructor(
     private val obtenerOrdenAsignadaUseCase: com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerOrdenAsignadaUseCase,
     private val obtenerItemsIntervenidosUseCase: ObtenerItemsIntervenidosUseCase,
     private val obtenerEquiposUseCase: ObtenerEquiposUseCase,
+    private val obtenerMotivosRetrasoUseCase: com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerMotivosRetrasoUseCase,
     private val borradoresCaptura: BorradoresCaptura,
     private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
@@ -707,6 +741,11 @@ class CapturaViewModel @Inject constructor(
                 _uiState.update { it.copy(equipos = lista) }
             }
         }
+        viewModelScope.launch {
+            obtenerMotivosRetrasoUseCase().collect { lista ->
+                _uiState.update { it.copy(motivosRetraso = lista) }
+            }
+        }
         // Asegura que el catálogo llegue pronto en el primer uso del módulo; si no hay
         // señal, WorkManager lo deja encolado (constraint NetworkType.CONNECTED) y no
         // rompe nada — el wizard sigue usable con lo que ya haya en cache.
@@ -753,7 +792,10 @@ class CapturaViewModel @Inject constructor(
                 modoLibre = false,
                 tipoActividad = if (esInspeccion) "INSPECCION" else "MANTENIMIENTO",
                 tipoMantenimiento = if (vencida) "CORRECTIVO" else "PREVENTIVO",
-                mesProgramado = if (mesProgramado in 1..12) mesProgramado else null
+                mesProgramado = if (mesProgramado in 1..12) mesProgramado else null,
+                citaVencida = vencida,
+                // Otra cita: lo elegido para la anterior no aplica.
+                retraso = if (it.programacionId == programacionId) it.retraso else EleccionRetraso()
             )
         }
         // Una actividad con "captura desde el móvil" deshabilitada no viene en el catálogo,
@@ -806,7 +848,8 @@ class CapturaViewModel @Inject constructor(
                     disciplinaSeleccionada = orden.disciplina,
                     modoLibre = false,
                     tipoActividad = "MANTENIMIENTO",
-                    tipoMantenimiento = "CORRECTIVO"
+                    tipoMantenimiento = "CORRECTIVO",
+                    citaVencida = false
                 )
             }
         }
@@ -879,7 +922,15 @@ class CapturaViewModel @Inject constructor(
                                 .toMap(),
                             medidasVisita = d.elementos.flatMap { it.medidas }.associateBy { it.medidaId },
                             equiposVisita = equiposDeLaVisita(d),
-                            horasConfirmadas = d.lecturasHoras.map { it.equipoId }.toSet()
+                            horasConfirmadas = d.lecturasHoras.map { it.equipoId }.toSet(),
+                            // Motivo del retraso: el bloque solo aparece si el registro ya lo traía.
+                            retrasoEnEdicion = d.textoMotivoRetraso != null,
+                            retraso = when {
+                                d.motivoRetrasoId != null -> EleccionRetraso(motivoId = d.motivoRetrasoId)
+                                !d.motivoRetrasoDetalle.isNullOrBlank() -> EleccionRetraso(otro = true, texto = d.motivoRetrasoDetalle)
+                                else -> EleccionRetraso()
+                            },
+                            motivoRetrasoNombreEdicion = d.motivoRetraso
                         )
                     }
                 }
@@ -1050,9 +1101,27 @@ class CapturaViewModel @Inject constructor(
             estacionId = cita.estacionId,
             actividadId = cita.actividadId,
             esInspeccion = cita.actividadNombre.startsWith("Inspecci", ignoreCase = true),
-            vencida = vencida
+            vencida = vencida,
+            mesProgramado = cita.mes
         )
-        _uiState.update { it.copy(citaSugerida = null, citaSugeridaEstado = null) }
+        // Vencida: el registro pasa a modo cita y vuelve al paso de la cita, donde se pregunta por qué se retrasó.
+        _uiState.update {
+            it.copy(citaSugerida = null, citaSugeridaEstado = null, currentStep = if (vencida) 1 else it.currentStep)
+        }
+    }
+
+    // ---- «¿Por qué no se hizo a tiempo?» ----
+
+    fun onMotivoRetrasoElegido(id: Long) {
+        _uiState.update { it.copy(retraso = it.retraso.copy(motivoId = id, otro = false)) }
+    }
+
+    fun onMotivoRetrasoOtro() {
+        _uiState.update { it.copy(retraso = it.retraso.copy(motivoId = null, otro = true)) }
+    }
+
+    fun onMotivoRetrasoTexto(texto: String) {
+        _uiState.update { it.copy(retraso = it.retraso.copy(texto = texto.take(LARGO_MAXIMO_RETRASO))) }
     }
 
     /** El técnico confirma que es aparte de esa cita — no se vuelve a sugerir para
@@ -1504,8 +1573,9 @@ class CapturaViewModel @Inject constructor(
     fun esPasoValido(step: Int): Boolean {
         val s = _uiState.value
         return when (s.pasos.getOrNull(step - 1)) {
-            PASO_CITA -> s.fecha.isNotBlank() && s.tipoActividad.isNotBlank()
-            PASO_CONTEXTO -> s.estacionId != null && s.fecha.isNotBlank()
+            PASO_CITA -> s.fecha.isNotBlank() && s.tipoActividad.isNotBlank() && s.faltaRetraso == null
+            // Al editar, el motivo del retraso va en este paso (en una visita nueva sin cita no se pregunta).
+            PASO_CONTEXTO -> s.estacionId != null && s.fecha.isNotBlank() && s.faltaRetraso == null
             PASO_ACTIVIDAD -> s.tipoActividad.isNotBlank() && s.tipoMantenimiento.isNotBlank() &&
                 (if (s.modoLibre) s.descripcionLibre.trim().length > 3 else s.actividadId != null)
             // El conjunto es obligatorio donde la disciplina lo pide; los elementos, siempre opcionales.
@@ -1525,6 +1595,12 @@ class CapturaViewModel @Inject constructor(
         // Un segundo toque mientras guarda (o ya guardado) no hace nada: antes lanzaba otro guardado.
         if (s.isSaving || s.saveCompleted) return
         if (!esPasoValido(s.currentStep)) return
+        // Falta el motivo del retraso en un paso anterior (p. ej. borrador viejo): se vuelve allá.
+        val pasoDelRetraso = s.pasos.indexOf(s.pasoRetraso) + 1
+        if (s.faltaRetraso != null && pasoDelRetraso in 1 until s.currentStep) {
+            _uiState.update { it.copy(currentStep = pasoDelRetraso) }
+            return
+        }
         if (s.currentStep < s.nSteps) {
             _uiState.update { it.copy(currentStep = it.currentStep + 1) }
         } else if (s.esEdicion) {
@@ -1557,10 +1633,11 @@ class CapturaViewModel @Inject constructor(
 
     private fun guardar() {
         val s = _uiState.value
-        if (!esPasoValido(s.nSteps) || s.estacionId == null) return
+        if (!esPasoValido(s.nSteps) || s.estacionId == null || s.faltaRetraso != null) return
 
         if (!empezarGuardado()) return
         viewModelScope.launch {
+            val (motivoRetrasoId, motivoRetrasoDetalle) = s.retrasoAEnviar
             val ejecucion = Ejecucion(
                 uuidCliente = s.uuidCliente,
                 fecha = s.fecha,
@@ -1585,7 +1662,9 @@ class CapturaViewModel @Inject constructor(
                 elementosMarcados = if (s.conIntervenido) s.elementosAEnviar else emptyList(),
                 elementosOtros = if (s.conIntervenido) s.otrosAEnviar else emptyList(),
                 repuestos = if (s.conRepuestos) s.repuestosAEnviar else emptyList(),
-                lecturasHoras = if (s.conRepuestos) s.lecturasAEnviar else emptyList()
+                lecturasHoras = if (s.conRepuestos) s.lecturasAEnviar else emptyList(),
+                motivoRetrasoId = motivoRetrasoId,
+                motivoRetrasoDetalle = motivoRetrasoDetalle
             )
             guardarEjecucionLocalUseCase(ejecucion, s.fotos.map { it.toString() })
             // Ya está en la cola: el borrador en disco sobra (y no se vuelve a escribir).
@@ -1620,10 +1699,12 @@ class CapturaViewModel @Inject constructor(
     private fun guardarEdicion() {
         val s = _uiState.value
         val id = s.editandoId ?: return
-        if (!esPasoValido(s.nSteps)) return
+        if (!esPasoValido(s.nSteps) || s.faltaRetraso != null) return
 
         if (!empezarGuardado { it.copy(errorEdicion = null) }) return
         viewModelScope.launch {
+            // Sin motivo en el registro el bloque no aparece y se envían ambos null (no cambia).
+            val (motivoRetrasoId, motivoRetrasoDetalle) = s.retrasoAEnviar
             val edicion = EjecucionEdicion(
                 fecha = s.fecha,
                 mesEjecucion = s.mesEjecucion,
@@ -1645,7 +1726,9 @@ class CapturaViewModel @Inject constructor(
                 elementosOtros = if (s.conIntervenido) s.otrosAEnviar else null,
                 // Con el paso «Repuestos» se mandan siempre (vacíos = se quitan); sin él, null = no se tocan.
                 repuestos = if (s.conRepuestos) s.repuestosAEnviar else null,
-                lecturasHoras = if (s.conRepuestos) s.lecturasAEnviar else null
+                lecturasHoras = if (s.conRepuestos) s.lecturasAEnviar else null,
+                motivoRetrasoId = motivoRetrasoId,
+                motivoRetrasoDetalle = motivoRetrasoDetalle
             )
             editarEjecucionUseCase(id, edicion)
                 .onSuccess { _uiState.update { it.copy(isSaving = false, saveCompleted = true) } }

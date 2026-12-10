@@ -23,5 +23,8 @@ data class EjecucionEdicion(
     val elementosOtros: List<ElementoOtro>? = null,
     /** Hoja de vida. null = no se envían y el servidor los deja igual; lista vacía = se quitan. */
     val repuestos: List<RepuestoCambiado>? = null,
-    val lecturasHoras: List<LecturaHoras>? = null
+    val lecturasHoras: List<LecturaHoras>? = null,
+    /** Motivo del retraso. Ambos null = no cambia; id = ese motivo; id null + texto = «Otro motivo». */
+    val motivoRetrasoId: Long? = null,
+    val motivoRetrasoDetalle: String? = null
 )
