@@ -74,7 +74,7 @@ class PresionLlantasStateTest {
     }
 
     @Test
-    fun `nunca bloquea: con llantas sin medir envia solo las medidas`() {
+    fun `nunca bloquea, con llantas sin medir envia solo las medidas`() {
         assertTrue(conPerfil.lecturas().isEmpty())
         assertFalse(conPerfil.requiereAviso)
         val una = conPerfil.conValor("DEL", "30").conValor("TRA", "")

@@ -247,6 +247,11 @@ class AppDatabaseMigrationTest {
             )
             execSQL("INSERT INTO mant_conjunto_elemento_cache (conjuntoId, elementoId, nombre, pideDetalle, orden) VALUES (8, 31, 'Borneras de potencia', 0, 0)")
             execSQL("INSERT INTO mant_intervenido_cache (tipo, id, nombre, disciplina, icono) VALUES ('CONJUNTO', 8, 'Motores', 'ELECTRICO', 'MOTOR')")
+            // En un teléfono real la fila la sembró la migración 56→57; la base armada desde 58.json viene vacía.
+            execSQL(
+                "INSERT INTO mant_disciplina_cache (codigo, nombre, sigla, orden, capturaMovil, conjuntos, usaElementos, usaEquipos, usaControles) " +
+                    "VALUES ('ELECTRICO', 'Eléctrico', 'E', 2, 1, 'OBLIGATORIO', 1, 0, 0)"
+            )
             close()
         }
 
