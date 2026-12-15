@@ -125,7 +125,9 @@ fun SubestacionHomeScreen(
             )
             SubestacionNavCard(
                 title = "Pendientes por realizar",
-                subtitle = "${uiState.pendientesDelMes} de ${uiState.mesLabel} · ${uiState.vencidas} de meses cerrados",
+                // Las sin mes (V62) se dicen aparte: no son del mes ni vencen.
+                subtitle = "${uiState.pendientesDelMes} de ${uiState.mesLabel} · ${uiState.vencidas} de meses cerrados" +
+                    if (uiState.cuandoSePuede > 0) " · ${uiState.cuandoSePuede} cuando se pueda" else "",
                 icon = Icons.Filled.PendingActions,
                 iconBg = SubestacionColors.RedBg,
                 iconTint = SubestacionColors.Red,

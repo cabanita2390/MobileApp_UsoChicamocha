@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -32,7 +34,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.Sub
 @Composable
 internal fun ComponenteCritico(uiState: CapturaUiState, viewModel: CapturaViewModel) {
     val partes = uiState.partesMarcadas
-    if (!uiState.conCriticos || partes.isEmpty()) return
+    if (!uiState.conCriticos) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SubestacionType.SectionLabel("¿Se intervino algún componente crítico?")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -41,7 +43,13 @@ internal fun ComponenteCritico(uiState: CapturaUiState, viewModel: CapturaViewMo
         }
         if (!uiState.componenteCritico) return@Column
         val elegidos = uiState.criticosEfectivos
-        if (partes.size == 1) {
+        if (partes.isEmpty()) {
+            Text(
+                "Escribe cuál · obligatorio",
+                color = if (uiState.faltaCritico) SubestacionColors.Red else SubestacionColors.TextTertiary,
+                fontWeight = FontWeight.SemiBold, fontSize = 13.sp
+            )
+        } else if (partes.size == 1) {
             val p = partes.single()
             Text(
                 "Queda en lo que marcaste: ${p.grupo.titulo} › ${p.elementoNombre}",
@@ -61,6 +69,28 @@ internal fun ComponenteCritico(uiState: CapturaUiState, viewModel: CapturaViewMo
                 }
             }
         }
+        // P2: por si el crítico no está entre lo marcado (opcional si ya marcó alguno).
+        CampoOtro(
+            if (partes.isEmpty()) "¿Cuál componente?" else "¿Otro componente? Escribe cuál · opcional",
+            uiState.criticoOtro, "Ej. Válvula de pie", viewModel::onCriticoOtroChange
+        )
+        // Lo que más se ha escrito en la disciplina: tocar uno lo pone en el campo.
+        val sugeridos = uiState.criticosSugeridos
+        if (sugeridos.isNotEmpty()) {
+            Text("ESCRITOS ANTES", color = SubestacionColors.TextQuaternary, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp, letterSpacing = 0.5.sp)
+            sugeridos.forEach { texto ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color.White)
+                        .border(1.5.dp, SubestacionColors.PurpleBorderLight, RoundedCornerShape(13.dp))
+                        .clickable { viewModel.onCriticoOtroChange(texto) }.padding(14.dp, 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("+", color = SubestacionColors.Purple, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(texto, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                }
+            }
+        }
         // Intervenir un componente crítico no es un hallazgo: en Conforme solo se recuerda, no obliga.
         if (uiState.resultado == "CONFORME") {
             SubestacionType.Hint("Quedó Conforme: ¿quedó algo pendiente? Si es así, cambia el resultado.")
@@ -69,7 +99,7 @@ internal fun ComponenteCritico(uiState: CapturaUiState, viewModel: CapturaViewMo
 }
 
 @Composable
-private fun BotonSiNo(texto: String, elegido: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun BotonSiNo(texto: String, elegido: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val forma = RoundedCornerShape(12.dp)
     Box(
         modifier

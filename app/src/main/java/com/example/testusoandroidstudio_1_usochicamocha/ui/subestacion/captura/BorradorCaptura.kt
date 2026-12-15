@@ -61,7 +61,13 @@ internal data class BorradorCaptura(
     val citaVencida: Boolean? = null,
     val retrasoMotivoId: Long? = null,
     val retrasoOtro: Boolean? = null,
-    val retrasoTexto: String? = null
+    val retrasoTexto: String? = null,
+    /** Electromecánico (nulos en borradores anteriores): líneas elegidas en los conjuntos por par. */
+    val lineas: List<EquiposElegidos>? = null,
+    /** Elementos de paso aparte respondidos con «No» (nulo en borradores anteriores). */
+    val pasoPropioNo: List<MarcaElemento>? = null,
+    /** «¿Otro componente?» escrito (nulo en borradores anteriores). */
+    val criticoOtro: String? = null
 ) {
     /** Tiene algo que valga la pena retomar (Gson deja null los textos que falten, por eso el `as String?`). */
     val tieneAlgo: Boolean
@@ -77,7 +83,9 @@ internal data class BorradorCaptura(
         val repuestoId: Long?,
         val completo: Boolean,
         val otro: String?,
-        val cantidad: Int
+        val cantidad: Int,
+        /** Conjunto por par: la línea (nulo en borradores anteriores). */
+        val subsistemaId: Long? = null
     )
 
     data class HorasBorrador(val equipoId: Long, val texto: String, val confirmada: Boolean)
@@ -106,18 +114,24 @@ internal data class BorradorCaptura(
         conjuntosSeleccionados = conjuntos.orEmpty().toSet(),
         conjuntoOtroActivo = conjuntoOtro != null,
         conjuntoOtro = conjuntoOtro ?: "",
-        elementosMarcados = marcas.orEmpty().map { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) }.toSet(),
-        detallesElemento = marcas.orEmpty().mapNotNull { m -> m.detalle?.let { MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId) to it } }.toMap(),
-        problemas = marcas.orEmpty().filter { it.conHallazgo }.map { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) }.toSet(),
-        detallesProblema = marcas.orEmpty().mapNotNull { m -> m.hallazgoDetalle?.let { MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId) to it } }.toMap(),
+        elementosMarcados = marcas.orEmpty().map { it.marca() }.toSet(),
+        detallesElemento = marcas.orEmpty().mapNotNull { m -> m.detalle?.let { m.marca() to it } }.toMap(),
+        problemas = marcas.orEmpty().filter { it.conHallazgo }.map { it.marca() }.toSet(),
+        estados = marcas.orEmpty().mapNotNull { m -> m.estado?.let { m.marca() to it } }.toMap(),
+        estadosOtro = otros.orEmpty().mapNotNull { o -> o.estado?.let { o.conjuntoId to it } }.toMap(),
+        detallesProblema = marcas.orEmpty().mapNotNull { m -> m.hallazgoDetalle?.let { m.marca() to it } }.toMap(),
         otrosElementosActivos = otros.orEmpty().map { it.conjuntoId }.toSet(),
         otrosElementos = otros.orEmpty().associate { it.conjuntoId to it.texto },
+        otrosDestino = otros.orEmpty().mapNotNull { o -> o.destino?.let { o.conjuntoId to it } }.toMap(),
+        lineasElegidas = lineas.orEmpty().associate { it.conjuntoId to it.equipoIds.toSet() },
+        pasoPropioNo = pasoPropioNo.orEmpty().toSet(),
+        criticoOtro = criticoOtro.orEmpty(),
         elementosSinConjunto = sinConjunto.orEmpty(),
         equiposElegidos = equipos.orEmpty().associate { it.conjuntoId to it.equipoIds.toSet() },
         cambioRepuestos = cambioRepuestos,
         // Una fila por opción marcada: una parte puede tener varias.
         repuestosElegidos = repuestos.orEmpty().groupBy(
-            { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) },
+            { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId, it.subsistemaId) },
             { EleccionRepuesto(it.repuestoId, it.completo, it.otro, it.cantidad.coerceIn(1, CANTIDAD_MAXIMA)) }
         ).mapValues { (_, l) -> l.distinctBy { it.clave } },
         horasEscritas = horas.orEmpty().associate { it.equipoId to it.texto },
@@ -127,13 +141,13 @@ internal data class BorradorCaptura(
         // Borrador anterior (sin el dato): se queda lo que dijo la ruta de la cita.
         citaVencida = citaVencida ?: s.citaVencida,
         retraso = EleccionRetraso(motivoId = retrasoMotivoId, otro = retrasoOtro == true, texto = retrasoTexto ?: ""),
-        criticos = marcas.orEmpty().filter { it.critico }.map { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) }.toSet(),
+        criticos = marcas.orEmpty().filter { it.critico }.map { it.marca() }.toSet(),
         // Gson deja null "medidas" en borradores anteriores aunque el tipo diga que no.
         medidasEscritas = marcas.orEmpty().mapNotNull { m ->
             (m.medidas as List<MedidaValor?>?).orEmpty().filterNotNull()
                 .filter { (it.valor as String?) != null }
                 .takeIf { it.isNotEmpty() }
-                ?.let { l -> MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId) to l.associate { it.medidaId to it.valor } }
+                ?.let { l -> m.marca() to l.associate { it.medidaId to it.valor } }
         }.toMap()
     )
 
@@ -170,14 +184,18 @@ internal data class BorradorCaptura(
                 ElementoMarcado(it.conjuntoId, it.elementoId, s.detallesElemento[it], it.equipoId,
                     conHallazgo = it in s.problemas, hallazgoDetalle = s.detallesProblema[it],
                     critico = it in s.criticos,
-                    medidas = s.medidasEscritas[it].orEmpty().map { (id, v) -> MedidaValor(id, v) })
+                    medidas = s.medidasEscritas[it].orEmpty().map { (id, v) -> MedidaValor(id, v) },
+                    estado = s.estados[it],
+                    subsistemaId = it.subsistemaId)
             },
-            otros = s.otrosElementosActivos.map { ElementoOtro(it, s.otrosElementos[it] ?: "") },
+            otros = s.otrosElementosActivos.map {
+                ElementoOtro(it, s.otrosElementos[it] ?: "", estado = s.estadosOtro[it], destino = s.otrosDestino[it])
+            },
             sinConjunto = s.elementosSinConjunto,
             equipos = s.equiposElegidos.map { (c, ids) -> EquiposElegidos(c, ids.toList()) },
             cambioRepuestos = s.cambioRepuestos,
             repuestos = s.repuestosElegidos.flatMap { (m, opciones) ->
-                opciones.map { el -> RepuestoBorrador(m.conjuntoId, m.elementoId, m.equipoId, el.repuestoId, el.completo, el.otro, el.cantidad) }
+                opciones.map { el -> RepuestoBorrador(m.conjuntoId, m.elementoId, m.equipoId, el.repuestoId, el.completo, el.otro, el.cantidad, m.subsistemaId) }
             },
             horas = s.horasEscritas.map { (id, texto) -> HorasBorrador(id, texto, id in s.horasConfirmadas) },
             componenteCritico = s.componenteCritico,
@@ -185,7 +203,10 @@ internal data class BorradorCaptura(
             citaVencida = s.citaVencida,
             retrasoMotivoId = s.retraso.motivoId,
             retrasoOtro = s.retraso.otro,
-            retrasoTexto = s.retraso.texto
+            retrasoTexto = s.retraso.texto,
+            lineas = s.lineasElegidas.map { (c, ids) -> EquiposElegidos(c, ids.toList()) },
+            pasoPropioNo = s.pasoPropioNo.toList(),
+            criticoOtro = s.criticoOtro
         )
 
         fun desdeJson(json: String?): BorradorCaptura? =

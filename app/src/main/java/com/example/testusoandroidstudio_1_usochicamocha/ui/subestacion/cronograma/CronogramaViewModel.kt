@@ -39,6 +39,8 @@ data class CronogramaUiState(
     /** Citas del mes por disciplina, sin filtrar (para los conteos del filtro). */
     val citasPorDisciplina: Map<String, Int> = emptyMap(),
     val grupos: List<EstacionGrupo> = emptyList(),
+    /** Citas sin mes del año en curso (backend V62), por estación: «Cuando se pueda», debajo del mes. */
+    val sinMes: List<EstacionGrupo> = emptyList(),
     val isLoading: Boolean = true,
     val error: String? = null
 ) {
@@ -59,6 +61,8 @@ class CronogramaViewModel @Inject constructor(
     val uiState = _uiState.asStateFlow()
 
     private var citasCrudas: List<CitaProgramada> = emptyList()
+    private var sinMesCrudas: List<CitaProgramada> = emptyList()
+    private var sinMesJob: Job? = null
 
     // El endpoint de cumplimiento no trae la frecuencia base de la estación (solo
     // el catálogo la tiene) — se cruza por estacionId con lo que ya está cacheado
@@ -74,7 +78,9 @@ class CronogramaViewModel @Inject constructor(
         viewModelScope.launch {
             obtenerEstacionesCacheUseCase().collect { estaciones ->
                 frecuenciaPorEstacion = estaciones.associate { it.id to it.frecuenciaBase }
-                _uiState.update { it.copy(grupos = agrupar(citasCrudas, it.query, it.filtroDisciplina)) }
+                _uiState.update {
+                    it.copy(grupos = agrupar(citasCrudas, it.query, it.filtroDisciplina), sinMes = agrupar(sinMesCrudas, it.query, it.filtroDisciplina))
+                }
             }
         }
         cargar()
@@ -101,6 +107,20 @@ class CronogramaViewModel @Inject constructor(
                     )
                 }
             }
+        }
+
+        // Las sin mes son solo del año en curso: se ven en cualquier mes de ese año.
+        sinMesJob?.cancel()
+        sinMesCrudas = emptyList()
+        _uiState.update { it.copy(sinMes = emptyList()) }
+        if (s.anio == LocalDate.now().year) {
+            sinMesJob = viewModelScope.launch {
+                obtenerCronogramaUseCase.sinMes(s.anio).collect { citas ->
+                    sinMesCrudas = citas
+                    _uiState.update { it.copy(sinMes = agrupar(citas, it.query, it.filtroDisciplina)) }
+                }
+            }
+            viewModelScope.launch { obtenerCronogramaUseCase.refrescarSinMes(s.anio) }
         }
 
         viewModelScope.launch {
@@ -139,11 +159,15 @@ class CronogramaViewModel @Inject constructor(
     fun irAMes(anio: Int, mes: Int) = onMesCambiado(anio, mes)
 
     fun onQueryChange(query: String) {
-        _uiState.update { it.copy(query = query, grupos = agrupar(citasCrudas, query, it.filtroDisciplina)) }
+        _uiState.update {
+            it.copy(query = query, grupos = agrupar(citasCrudas, query, it.filtroDisciplina), sinMes = agrupar(sinMesCrudas, query, it.filtroDisciplina))
+        }
     }
 
     fun onFiltroDisciplina(disciplina: String?) {
-        _uiState.update { it.copy(filtroDisciplina = disciplina, grupos = agrupar(citasCrudas, it.query, disciplina)) }
+        _uiState.update {
+            it.copy(filtroDisciplina = disciplina, grupos = agrupar(citasCrudas, it.query, disciplina), sinMes = agrupar(sinMesCrudas, it.query, disciplina))
+        }
     }
 
     /** Resuelve el ejecucionId de una cita ya EJECUTADA para poder abrir su Detalle. */

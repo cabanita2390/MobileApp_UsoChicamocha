@@ -37,6 +37,8 @@ data class SubestacionHomeUiState(
     val pendientes: Int = 0,
     val pendientesDelMes: Int = 0,
     val vencidas: Int = 0,
+    /** Citas sin mes del año que faltan (backend V62): «cuando se pueda»; no suman a pendientes ni a vencidas. */
+    val cuandoSePuede: Int = 0,
     val realizadasCount: Int = 0,
     val estacionesTotal: Int = 0,
     val responsableNombre: String = "",
@@ -134,6 +136,7 @@ class SubestacionHomeViewModel @Inject constructor(
                         pendientes = pendientesDelMes + vencidas,
                         pendientesDelMes = pendientesDelMes,
                         vencidas = vencidas,
+                        cuandoSePuede = conEstado.count { it.second == EstadoCita.CUANDO_SE_PUEDA && it.first.anio == hoy.year },
                         realizadasCount = realizadasCount,
                         diasRestantes = hoy.lengthOfMonth() - hoy.dayOfMonth,
                         // En el orden del backend.

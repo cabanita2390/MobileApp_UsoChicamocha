@@ -17,12 +17,20 @@ import java.time.YearMonth
  * regla. `cumple` se revisa antes que el mes — antes lo hacía después, así que una cita
  * de mes futuro ya registrada se seguía mostrando como "Programada / Sin registrar".
  */
-enum class EstadoCita { PENDIENTE, VENCIDA, EJECUTADA, PROGRAMADA }
+enum class EstadoCita {
+    PENDIENTE, VENCIDA, EJECUTADA, PROGRAMADA,
+    /**
+     * Cita sin mes (backend V62): se hace cuando se pueda hasta el 31/12 de su año. Nunca vence ni pide motivo de
+     * retraso, y no cuenta en el avance del mes ni en las vencidas.
+     */
+    CUANDO_SE_PUEDA
+}
 
 data class CitaUi(val cita: CitaProgramada, val estado: EstadoCita)
 
 fun estadoDeCita(cita: CitaProgramada, hoy: LocalDate = LocalDate.now()): EstadoCita {
-    val citaYearMonth = YearMonth.of(cita.anio, cita.mes)
+    val mes = cita.mes ?: return if (cita.cumple) EstadoCita.EJECUTADA else EstadoCita.CUANDO_SE_PUEDA
+    val citaYearMonth = YearMonth.of(cita.anio, mes)
     val actual = YearMonth.of(hoy.year, hoy.monthValue)
     return when {
         cita.cumple -> EstadoCita.EJECUTADA
@@ -42,6 +50,7 @@ fun tonoDeEstado(estado: EstadoCita): SubestacionTono = when (estado) {
     EstadoCita.PENDIENTE -> SubestacionTonos.Pendiente
     EstadoCita.VENCIDA -> SubestacionTonos.Vencida
     EstadoCita.PROGRAMADA -> SubestacionTonos.Programada
+    EstadoCita.CUANDO_SE_PUEDA -> SubestacionTonos.Programada
 }
 
 fun colorDeEstado(estado: EstadoCita): Color = tonoDeEstado(estado).accent
@@ -66,7 +75,14 @@ fun etiquetaDeEstado(estado: EstadoCita): String = when (estado) {
     EstadoCita.PENDIENTE -> "Pendiente"
     EstadoCita.VENCIDA -> "Vencida"
     EstadoCita.PROGRAMADA -> "Programada"
+    EstadoCita.CUANDO_SE_PUEDA -> "Cuando se pueda"
 }
+
+/** Título de la sección de las citas sin mes (backend V62). */
+const val TITULO_CUANDO_SE_PUEDA = "Cuando se pueda · año en curso"
+
+/** Lo que se ve de una cita en su tarjeta: el mes, o hasta cuándo si es sin mes. */
+fun periodoDeCita(cita: CitaProgramada): String = cita.mes?.let { "$it/${cita.anio}" } ?: "Hasta el 31/12/${cita.anio}"
 
 // Etiquetas en español de los códigos que expone el backend — compartidas entre
 // Detalle y el resumen del wizard de Captura para no duplicar el mapeo.

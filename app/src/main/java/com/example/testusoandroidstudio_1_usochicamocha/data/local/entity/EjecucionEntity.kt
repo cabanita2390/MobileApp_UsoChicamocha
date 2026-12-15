@@ -59,7 +59,9 @@ data class EjecucionEntity(
     @ColumnInfo(defaultValue = "0") val descartado: Boolean = false,
     /** Cita vencida (Room 65): motivo del catálogo, o null con el texto de «Otro motivo» en [motivoRetrasoDetalle]. */
     val motivoRetrasoId: Long? = null,
-    val motivoRetrasoDetalle: String? = null
+    val motivoRetrasoDetalle: String? = null,
+    /** «¿Otro componente crítico?» escrito (backend V61, Room 66); null = nada. */
+    val criticoOtro: String? = null
 )
 
 private val gsonMarcas = com.google.gson.Gson()
@@ -87,6 +89,16 @@ fun repuestosAJson(repuestos: List<RepuestoCambiado>): String = if (repuestos.is
 fun lecturasAJson(lecturas: List<LecturaHoras>): String = if (lecturas.isEmpty()) "" else gsonMarcas.toJson(lecturas)
 
 // Gson deja en null lo que falta en el JSON (no usa los valores por defecto): se completan aquí.
+/**
+ * Lo escrito con «Otro» en los repuestos de las visitas en cola, por parte ([claveParteRepuesto]): el servidor
+ * todavía no lo tiene como «Por revisar», así que el teléfono lo sugiere mientras tanto. Sin repetir.
+ */
+internal fun repuestosOtroEnCola(jsons: List<String>): Map<String, List<String>> =
+    jsons.flatMap(::repuestosDeJson)
+        .mapNotNull { r -> r.repuestoOtro?.trim()?.takeIf { it.isNotEmpty() }?.let { com.example.testusoandroidstudio_1_usochicamocha.domain.repository.claveParteRepuesto(r.conjuntoId, r.elementoId) to it } }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { (_, textos) -> textos.distinctBy { it.lowercase() } }
+
 internal fun repuestosDeJson(json: String): List<RepuestoCambiado> =
     if (json.isBlank()) emptyList()
     else runCatching {
@@ -141,6 +153,7 @@ fun EjecucionEntity.toDomain(): Ejecucion {
         errorServidor = errorServidor,
         rechazado = rechazado,
         motivoRetrasoId = motivoRetrasoId,
-        motivoRetrasoDetalle = motivoRetrasoDetalle
+        motivoRetrasoDetalle = motivoRetrasoDetalle,
+        criticoOtro = criticoOtro
     )
 }

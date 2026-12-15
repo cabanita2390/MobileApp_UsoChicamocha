@@ -82,7 +82,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.MotivoRetrasoCacheEntity::class
     ],
-    version = 65,
+    version = 68,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1075,6 +1075,54 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `motivoRetrasoId` INTEGER")
                 database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `motivoRetrasoDetalle` TEXT")
+            }
+        }
+
+        /**
+         * Electromecánico (backend V61): estado por elemento (la disciplina dice si lo pide), conjuntos por par
+         * motor-bomba, elementos con su propio paso o con lista de repuestos, el papel de cada equipo en el par
+         * y el crítico escrito de la visita encolada. El estado y el grupo de las medidas viajan en los JSON que ya
+         * existían. Todo se llena con la próxima descarga; lo que ya está en cola queda sin crítico escrito.
+         */
+        val MIGRATION_65_66 = object : Migration(65, 66) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_disciplina_cache` ADD COLUMN `usaEstado` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `esPar` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `destino` TEXT")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `pasoPropio` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `listaRepuestosId` INTEGER")
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `rolPar` TEXT")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `criticoOtro` TEXT")
+            }
+        }
+
+        /**
+         * Citas sin mes (backend V62): `mes` pasa a admitir null y se guarda el plazo. SQLite no cambia el NOT NULL
+         * de una columna: se recrea la tabla con lo que tenía (es una caché, pero así no queda vacía sin señal).
+         */
+        val MIGRATION_66_67 = object : Migration(66, 67) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mant_cumplimiento_cache_new` (`programacionId` INTEGER NOT NULL, " +
+                        "`anio` INTEGER NOT NULL, `mes` INTEGER, `estacionId` INTEGER NOT NULL, `estacionNombre` TEXT NOT NULL, " +
+                        "`estacionTipo` TEXT NOT NULL, `actividadId` INTEGER NOT NULL, `actividadNombre` TEXT NOT NULL, " +
+                        "`disciplina` TEXT NOT NULL, `ejecutado` INTEGER NOT NULL, `cumple` INTEGER NOT NULL, `plazo` TEXT, " +
+                        "PRIMARY KEY(`programacionId`))"
+                )
+                database.execSQL(
+                    "INSERT INTO `mant_cumplimiento_cache_new` (programacionId, anio, mes, estacionId, estacionNombre, estacionTipo, " +
+                        "actividadId, actividadNombre, disciplina, ejecutado, cumple) SELECT programacionId, anio, mes, estacionId, " +
+                        "estacionNombre, estacionTipo, actividadId, actividadNombre, disciplina, ejecutado, cumple FROM `mant_cumplimiento_cache`"
+                )
+                database.execSQL("DROP TABLE `mant_cumplimiento_cache`")
+                database.execSQL("ALTER TABLE `mant_cumplimiento_cache_new` RENAME TO `mant_cumplimiento_cache`")
+            }
+        }
+
+        /** Nombre de la lista de repuestos de un elemento (backend V61): se llena con la próxima descarga del catálogo. */
+        val MIGRATION_67_68 = object : Migration(67, 68) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `listaRepuestosNombre` TEXT")
             }
         }
 

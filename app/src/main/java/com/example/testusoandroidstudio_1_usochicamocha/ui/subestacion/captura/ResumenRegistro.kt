@@ -54,7 +54,9 @@ data class ResumenLinea(
     /** Lo medido, legible: «Desalineación horizontal inicial 0.12 mm · Pata coja Sí»; null si nada. */
     val medidas: String? = null,
     /** Componente crítico (pregunta 21). */
-    val critico: Boolean = false
+    val critico: Boolean = false,
+    /** Cómo quedó: «Bueno», «Regular» o «Malo» (backend V61); null si no se dijo. */
+    val estado: String? = null
 )
 
 /** Un equipo (o conjunto) con lo marcado en él y sus horas; [aviso] cuando falta algo por decir. */
@@ -82,33 +84,45 @@ internal fun textoRepuesto(r: RepuestoCambiado): String {
  */
 internal fun resumenPorEquipo(s: CapturaUiState): List<ResumenEquipo> {
     val marcados = s.elementosAEnviar
-    val otros = s.otrosAEnviar.associate { it.conjuntoId to it.texto }
-    val repuestos = s.repuestosAEnviar.groupBy { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId) }
+    val otros = s.otrosAEnviar.distinctBy { it.conjuntoId }.associate { o ->
+        val texto = textoDestino(o.destino)?.let { "${o.texto} ($it)" } ?: o.texto
+        o.conjuntoId to (textoEstado(o.estado)?.let { "$texto · $it" } ?: texto)
+    }
+    val repuestos = s.repuestosAEnviar.groupBy { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId, it.subsistemaId) }
     val horas = s.lecturasAEnviar.associate { it.equipoId to it.horas }
     val grupos = s.gruposElementos
     val porEquipo = grupos.mapIndexed { i, g ->
         val c = g.conjunto
         val ultimoDelConjunto = grupos.drop(i + 1).none { it.conjunto.id == c.id }
-        val lineas = marcados.filter { it.conjuntoId == c.id && it.equipoId == g.equipoId }.map { m ->
-            val nombre = c.elementos.firstOrNull { it.id == m.elementoId }?.nombre ?: "Elemento ${m.elementoId}"
+        val lineas = marcados.filter { it.marca().llaveGrupo == g.llave }.map { m ->
+            val elemento = c.elementos.firstOrNull { it.id == m.elementoId }
+            // En un par, el destino dice si fue del motor o de la bomba (lo reparte el servidor igual).
+            val base = elemento?.nombre ?: "Elemento ${m.elementoId}"
+            val nombre = if (g.subsistemaId != null) textoDestino(elemento?.destino)?.let { "$base $it" } ?: base else base
             ResumenLinea(
                 nombre = if (m.detalle != null) "$nombre (${m.detalle})" else nombre,
                 problema = m.conHallazgo,
                 queSeEncontro = m.hallazgoDetalle,
-                repuestos = repuestos[MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId)].orEmpty().map(::textoRepuesto),
-                medidas = textoMedidas(s, MarcaElemento(m.conjuntoId, m.elementoId, m.equipoId), m.medidas),
-                critico = m.critico
+                repuestos = repuestos[m.marca()].orEmpty().map(::textoRepuesto),
+                medidas = textoMedidas(s, m.marca(), m.medidas),
+                critico = m.critico,
+                estado = textoEstado(m.estado)
             )
         } + listOfNotNull(otros[c.id]?.takeIf { ultimoDelConjunto }?.let { ResumenLinea(it) })
-        ResumenEquipo(g.titulo, g.equipoId?.let { horas[it] }?.let { "${miles(it)} h" }, lineas)
+        ResumenEquipo(g.titulo, s.equipoHorasDe(g)?.let { horas[it.id] }?.let { "${miles(it)} h" }, lineas)
     }
     val sinElegir = s.conjuntosSinElegir.map { ResumenEquipo(it.nombre, aviso = "Falta decir cuál") }
     val otroConjunto = s.conjuntoOtro.trim().takeIf { s.conjuntoOtroActivo && it.isNotEmpty() }
         ?.let { ResumenEquipo("Otro", lineas = listOf(ResumenLinea(it))) }
     val sinConjunto = s.elementosSinConjunto.takeIf { it.isNotEmpty() }
         ?.let { l -> ResumenEquipo("Sin conjunto", lineas = l.map { ResumenLinea(it.nombre) }) }
-    return porEquipo + sinElegir + listOfNotNull(otroConjunto, sinConjunto)
+    // El crítico escrito (P2) aparte: no es de ningún equipo marcado.
+    val criticoEscrito = s.criticoOtroAEnviar?.let { ResumenEquipo("Otro componente", lineas = listOf(ResumenLinea(it, critico = true))) }
+    return porEquipo + sinElegir + listOfNotNull(otroConjunto, sinConjunto, criticoEscrito)
 }
+
+/** «Bueno», «Regular» o «Malo»; null si no se dijo. */
+internal fun textoEstado(estado: String?): String? = ESTADOS_ELEMENTO.firstOrNull { it.first == estado }?.second
 
 /** Las medidas de un elemento en una línea, con el nombre y la unidad del catálogo (o de la visita que se edita). */
 private fun textoMedidas(
@@ -118,10 +132,15 @@ private fun textoMedidas(
 ): String? {
     if (medidas.isEmpty()) return null
     val catalogo = s.medidasDe(marca).associateBy { it.id }
-    return medidas.joinToString(" · ") { v ->
-        val c = catalogo[v.medidaId]
-        val visita = s.medidasVisita[v.medidaId]
-        textoMedida(c?.nombre ?: visita?.nombre ?: "Medida", c?.unidad ?: visita?.unidad, v.valor)
+    // Por grupo, como la web: «Antes de alinear: Horizontal 0.42 mm; Vertical 0.1 mm · Pata coja Sí».
+    val porGrupo = medidas.groupBy { catalogo[it.medidaId]?.grupo }
+    return porGrupo.entries.joinToString(" · ") { (grupo, delGrupo) ->
+        val textos = delGrupo.joinToString(if (grupo != null) "; " else " · ") { v ->
+            val c = catalogo[v.medidaId]
+            val visita = s.medidasVisita[v.medidaId]
+            textoMedida(c?.nombre ?: visita?.nombre ?: "Medida", c?.unidad ?: visita?.unidad, v.valor)
+        }
+        if (grupo != null) "$grupo: $textos" else textos
     }
 }
 
@@ -242,7 +261,7 @@ private fun BloqueEquipo(e: ResumenEquipo) {
                 Spacer(Modifier.width(7.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        l.nombre + if (l.critico) " · crítico" else "",
+                        l.nombre + (l.estado?.let { " · $it" } ?: "") + if (l.critico) " · crítico" else "",
                         color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, lineHeight = 16.sp
                     )
                     l.medidas?.let {

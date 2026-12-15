@@ -29,6 +29,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStatusTopBar
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.CitaUi
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.EstadoCita
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.TITULO_CUANDO_SE_PUEDA
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_EN_COLA
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_NO_ENVIADA
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.frecuenciaLabel
@@ -151,7 +152,7 @@ fun CronogramaScreen(
                     mensaje = uiState.error ?: "No se pudo cargar el cronograma.",
                     onReintentar = { viewModel.cargar() }
                 )
-                uiState.grupos.isEmpty() -> EstadoVacio(
+                uiState.grupos.isEmpty() && uiState.sinMes.isEmpty() -> EstadoVacio(
                     mensaje = if (uiState.query.isBlank())
                         "No hay citas${uiState.filtroDisciplina?.let { " de " + nombreDisciplina(it) } ?: ""} programadas en ${nombreMes(uiState.mes)} ${uiState.anio}."
                     else "Nada coincide con \"${uiState.query}\"."
@@ -164,8 +165,24 @@ fun CronogramaScreen(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    uiState.grupos.forEach { grupo ->
-                        item(key = "header_${grupo.estacionId}") {
+                    // Primero las del mes; debajo, las sin mes del año (V62), en su propia sección.
+                    listOf("mes" to uiState.grupos, "sinmes" to uiState.sinMes).forEach { (seccion, gruposSeccion) ->
+                    if (seccion == "sinmes" && gruposSeccion.isNotEmpty()) {
+                        item(key = "titulo_sinmes") {
+                            Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+                                Text(
+                                    TITULO_CUANDO_SE_PUEDA, color = SubestacionColors.TextPrimary,
+                                    fontWeight = FontWeight.ExtraBold, fontSize = 15.sp
+                                )
+                                Text(
+                                    "Sin mes fijo: se hacen hasta el 31/12 y no cuentan en el avance del mes",
+                                    color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                    gruposSeccion.forEach { grupo ->
+                        item(key = "header_${seccion}_${grupo.estacionId}") {
                             Row(
                                 Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -211,7 +228,7 @@ fun CronogramaScreen(
                             val capturaHabilitada = disciplinas.capturaMovil(citaUi.cita.disciplina)
                             CitaRow(citaUi, capturaHabilitada) {
                                 when (citaUi.estado) {
-                                    EstadoCita.PENDIENTE, EstadoCita.VENCIDA, EstadoCita.PROGRAMADA -> if (!capturaHabilitada) {
+                                    EstadoCita.PENDIENTE, EstadoCita.VENCIDA, EstadoCita.PROGRAMADA, EstadoCita.CUANDO_SE_PUEDA -> if (!capturaHabilitada) {
                                         scope.launch { snackbarHostState.showSnackbar(mensajeCapturaEnDesarrollo(citaUi.cita.disciplina)) }
                                     } else onNavigateToCaptura(
                                         citaUi.cita.programacionId,
@@ -219,7 +236,7 @@ fun CronogramaScreen(
                                         citaUi.cita.actividadId,
                                         citaUi.cita.actividadNombre.startsWith("Inspecci", ignoreCase = true),
                                         citaUi.estado == EstadoCita.VENCIDA,
-                                        citaUi.cita.mes
+                                        citaUi.cita.mes ?: -1
                                     )
                                     EstadoCita.EJECUTADA -> when {
                                         citaUi.cita.enCola ->
@@ -234,6 +251,7 @@ fun CronogramaScreen(
                                 }
                             }
                         }
+                    }
                     }
                     item {
                         Text(
@@ -322,8 +340,9 @@ private fun CitaRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: () -> U
 private fun metaDeCita(citaUi: CitaUi): String = when (citaUi.estado) {
     EstadoCita.PENDIENTE -> "Pendiente este mes"
     EstadoCita.VENCIDA -> "No se realizó en el mes"
-    EstadoCita.EJECUTADA -> "Ejecutada en ${nombreMes(citaUi.cita.mes)}"
+    EstadoCita.EJECUTADA -> "Ejecutada en ${citaUi.cita.mes?.let { nombreMes(it) } ?: "el año"}"
     EstadoCita.PROGRAMADA -> "Aún no toca"
+    EstadoCita.CUANDO_SE_PUEDA -> "Sin mes fijo · hasta el 31/12"
 }
 
 /** Selector de mes compacto tipo píldora morada — equivalente al `<select>` del mock. */

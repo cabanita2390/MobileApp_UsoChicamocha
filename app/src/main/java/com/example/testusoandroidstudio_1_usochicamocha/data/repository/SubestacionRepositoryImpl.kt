@@ -90,6 +90,8 @@ class SubestacionRepositoryImpl @Inject constructor(
         private const val MAX_PAGINAS = 100
         /** JSON {"DISCIPLINA:TIPO": [textos]} con las observaciones más usadas (DataStore, sin migración de Room). */
         private val KEY_OBS_FRECUENTES = androidx.datastore.preferences.core.stringPreferencesKey("subestacion_obs_frecuentes")
+        /** JSON {"DISCIPLINA": [textos]} con los críticos escritos más usados (DataStore, sin migración de Room). */
+        private val KEY_CRITICOS_FRECUENTES = androidx.datastore.preferences.core.stringPreferencesKey("subestacion_criticos_frecuentes")
         /** Fin de la última descarga completa (12 meses) del cumplimiento de un año, en epoch ms. */
         private fun keyCumplimientoCompleto(anio: Int) =
             androidx.datastore.preferences.core.longPreferencesKey("subestacion_cumplimiento_completo_$anio")
@@ -210,7 +212,8 @@ class SubestacionRepositoryImpl @Inject constructor(
                 repuestos = ejecucion.repuestos.map { it.toDto() }.takeIf { it.isNotEmpty() },
                 lecturasHoras = ejecucion.lecturasHoras.map { it.toDto() }.takeIf { it.isNotEmpty() },
                 motivoRetrasoId = ejecucion.motivoRetrasoId,
-                motivoRetrasoDetalle = ejecucion.motivoRetrasoDetalle?.trim()?.takeIf { ejecucion.motivoRetrasoId == null && it.isNotEmpty() }
+                motivoRetrasoDetalle = ejecucion.motivoRetrasoDetalle?.trim()?.takeIf { ejecucion.motivoRetrasoId == null && it.isNotEmpty() },
+                criticoOtro = ejecucion.criticoOtro?.trim()?.takeIf { it.isNotEmpty() }
             )
             val response = apiService.registrarEjecucionSubestacion(request)
 
@@ -306,9 +309,40 @@ class SubestacionRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun getObservacionesFrecuentes(): Flow<Map<String, List<String>>> =
+    override fun getObservacionesFrecuentes(): Flow<Map<String, List<String>>> = mapaGuardado(KEY_OBS_FRECUENTES)
+
+    /**
+     * Sugerencias de «¿Otro componente crítico?» (backend V61), solo de las disciplinas que lo preguntan.
+     * Como las observaciones: si falla (sin red, backend anterior a V61) se conserva lo último guardado.
+     */
+    private suspend fun sincronizarCriticosFrecuentes() {
+        try {
+            val mapa = mutableMapOf<String, List<String>>()
+            for (disciplina in com.example.testusoandroidstudio_1_usochicamocha.domain.model.DisciplinasVigentes.actual
+                .filter { it.capturaMovil && it.usaCriticos }.map { it.codigo }) {
+                val r = apiService.getCriticosFrecuentes(disciplina)
+                val body = r.body()
+                if (!r.isSuccessful || body == null) {
+                    Log.w(TAG, "Críticos frecuentes de $disciplina no disponibles: ${r.code()}")
+                    return
+                }
+                mapa[disciplina] = body.filter { it.isNotBlank() }
+            }
+            dataStore.edit { it[KEY_CRITICOS_FRECUENTES] = gson.toJson(mapa) }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "No se pudieron actualizar los críticos frecuentes", e)
+        }
+    }
+
+    override fun getCriticosFrecuentes(): Flow<Map<String, List<String>>> = mapaGuardado(KEY_CRITICOS_FRECUENTES)
+
+    override fun getRepuestosOtroEnCola(): Flow<Map<String, List<String>>> =
+        ejecucionDao.repuestosEnColaFlow().map { com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.repuestosOtroEnCola(it) }
+
+    private fun mapaGuardado(clave: androidx.datastore.preferences.core.Preferences.Key<String>): Flow<Map<String, List<String>>> =
         dataStore.data.map { prefs ->
-            prefs[KEY_OBS_FRECUENTES]?.let {
+            prefs[clave]?.let {
                 runCatching { gson.fromJson<Map<String, List<String>>>(it, tipoMapa) }.getOrNull()
             } ?: emptyMap()
         }
@@ -329,7 +363,9 @@ class SubestacionRepositoryImpl @Inject constructor(
                         it.elementoId, it.nombre, it.pideDetalle,
                         com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.repuestosDeCache(it.repuestosJson),
                         vidaCompletoMeses = it.vidaCompletoMeses, vidaCompletoHoras = it.vidaCompletoHoras,
-                        medidas = com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.medidasDeCache(it.medidasJson)
+                        medidas = com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.medidasDeCache(it.medidasJson),
+                        destino = it.destino, pasoPropio = it.pasoPropio, listaRepuestosId = it.listaRepuestosId,
+                        listaRepuestosNombre = it.listaRepuestosNombre
                     )
                 })
             }
@@ -515,6 +551,7 @@ class SubestacionRepositoryImpl @Inject constructor(
             }
 
             sincronizarObservacionesFrecuentes()
+            sincronizarCriticosFrecuentes()
             sincronizarItemsIntervenidos()
             sincronizarEquipos()
             sincronizarMotivosRetraso()
@@ -640,7 +677,8 @@ class SubestacionRepositoryImpl @Inject constructor(
                 repuestos = edicion.repuestos?.map { it.toDto() },
                 lecturasHoras = edicion.lecturasHoras?.map { it.toDto() },
                 motivoRetrasoId = edicion.motivoRetrasoId,
-                motivoRetrasoDetalle = edicion.motivoRetrasoDetalle
+                motivoRetrasoDetalle = edicion.motivoRetrasoDetalle,
+                criticoOtro = edicion.criticoOtro
             )
             val response = apiService.editarEjecucionSubestacion(id, request)
             if (response.isSuccessful && response.body() != null) {
@@ -680,6 +718,33 @@ class SubestacionRepositoryImpl @Inject constructor(
             }
     }
 
+    override fun getCumplimientoSinMesFlow(anio: Int): Flow<List<CitaProgramada>> {
+        return cumplimientoCacheDao.getSinMesFlow(anio)
+            .combine(ejecucionDao.getConCitaFlow()) { entities, locales ->
+                marcarRegistrosLocales(entities.map { it.toDomain() }, locales)
+            }
+    }
+
+    /**
+     * Las citas sin mes (backend V62) se piden aparte, con incluirSinMes: los móviles anteriores no las reciben.
+     * Un backend anterior a V62 responde vacío y el caché queda sin ellas.
+     */
+    override suspend fun sincronizarCumplimientoSinMes(anio: Int): Result<Unit> {
+        return try {
+            val response = apiService.getCumplimientoSubestacion(anio = anio, mes = null, incluirSinMes = true)
+            if (response.isSuccessful && response.body() != null) {
+                cumplimientoCacheDao.reemplazarSinMes(anio, response.body()!!.filter { it.mes == null }.map { it.toEntity() })
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception("Error al sincronizar las citas sin mes: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.e(TAG, "❌ Exception sincronizando citas sin mes $anio", e)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun sincronizarCumplimientoMes(anio: Int, mes: Int): Result<Unit> {
         return try {
             val response = apiService.getCumplimientoSubestacion(anio = anio, mes = mes)
@@ -705,6 +770,8 @@ class SubestacionRepositoryImpl @Inject constructor(
             val result = sincronizarCumplimientoMes(anio, mes)
             if (result.isFailure) return result
         }
+        // Las sin mes no invalidan la descarga: con un backend anterior a V62 simplemente no hay.
+        sincronizarCumplimientoSinMes(anio)
         // El Home solo vuelve a bajar los 12 meses cuando esta marca envejece (ver SincronizarCumplimientoAnioUseCase).
         try {
             dataStore.edit { it[keyCumplimientoCompleto(anio)] = System.currentTimeMillis() }

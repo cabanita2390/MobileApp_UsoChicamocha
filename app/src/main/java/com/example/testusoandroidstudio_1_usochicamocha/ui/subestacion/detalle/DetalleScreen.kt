@@ -36,6 +36,10 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.model.usaInterven
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.usaRepuestos
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EjecucionDetalle
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EvidenciaDetalle
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemRef
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaDetalle
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.textoEstado
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.textoMedida
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStatusTopBar
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.L_ACT
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.L_MANT
@@ -192,19 +196,10 @@ private fun DetalleContenido(d: EjecucionDetalle, disciplinas: List<Disciplina>,
 
                 // Las disciplinas con «¿Qué se intervino?» (lo dice el backend), o una visita que ya trae algo marcado.
                 if (disciplinas.usaIntervenido(d.disciplina) || d.conjuntos.isNotEmpty() || d.elementos.isNotEmpty() ||
-                    !d.conjuntoOtro.isNullOrBlank() || !d.elementoOtro.isNullOrBlank()) {
+                    !d.conjuntoOtro.isNullOrBlank() || !d.elementoOtro.isNullOrBlank() || d.criticoOtro != null) {
                     SeccionEncabezado("QUÉ SE INTERVINO")
                     // Una fila por conjunto con los elementos que se marcaron adentro (y el texto de los que lo piden).
-                    val etiqueta = { e: com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemRef ->
-                        (if (e.detalle.isNullOrBlank()) e.nombre else "${e.nombre}: ${e.detalle}") +
-                            // Con hallazgo: aquí estaba el problema (y lo que le encontraron).
-                            (if (e.conHallazgo) " (problema${e.hallazgoDetalle?.let { ": $it" }.orEmpty()})" else "") +
-                            // Electromecánico: componente crítico y lo medido («Pata coja Sí»).
-                            (if (e.critico) " · crítico" else "") +
-                            (if (e.medidas.isEmpty()) "" else " — " + e.medidas.joinToString(" · ") {
-                                com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.textoMedida(it.nombre, it.unidad, it.valor)
-                            })
-                    }
+                    val etiqueta = ::etiquetaElemento
                     val sueltos = d.elementos.filter { e -> e.conjuntoId == null || d.conjuntos.none { it.id == e.conjuntoId } }
                         .map(etiqueta) + listOfNotNull(d.elementoOtro?.takeIf { it.isNotBlank() }?.let { "Otro: $it" })
                     if (d.conjuntos.isEmpty() && d.conjuntoOtro.isNullOrBlank() && sueltos.isEmpty()) {
@@ -224,6 +219,8 @@ private fun DetalleContenido(d: EjecucionDetalle, disciplinas: List<Disciplina>,
                         d.conjuntoOtro?.takeIf { it.isNotBlank() }?.let { FilaDetalle("Otro conjunto", it) }
                         if (sueltos.isNotEmpty()) FilaDetalle("Sin conjunto", sueltos.joinToString(", "))
                     }
+                    // «¿Otro componente crítico?» escrito por el operario (V61): no es de ningún elemento marcado.
+                    d.criticoOtro?.let { FilaDetalle("Otro componente crítico", it) }
                 }
 
                 // Hoja de vida: repuestos cambiados y horas del horómetro.
@@ -463,5 +460,31 @@ private fun FilaDetalle(etiqueta: String, valor: String, ultima: Boolean = false
     ) {
         Text(etiqueta, color = SubestacionColors.TextMeta, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.width(104.dp))
         Text(valor, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+    }
+}
+
+/**
+ * Un elemento marcado en una línea, como la web: «Rodamientos: ruido (problema: suena) · Malo · crítico —
+ * Antes de alinear: Horizontal 0.42 mm; Vertical 0.1 mm · Pata coja Sí».
+ */
+internal fun etiquetaElemento(e: ItemRef): String {
+    val partes = buildList {
+        add(if (e.detalle.isNullOrBlank()) e.nombre else "${e.nombre}: ${e.detalle}")
+        // Con hallazgo: aquí estaba el problema (y lo que le encontraron).
+        if (e.conHallazgo) add(" (problema${e.hallazgoDetalle?.let { ": $it" }.orEmpty()})")
+        // Electromecánico: estado (V61), componente crítico y lo medido.
+        textoEstado(e.estado)?.let { add(" · $it") }
+        if (e.critico) add(" · crítico")
+        textoMedidasDetalle(e.medidas)?.let { add(" — $it") }
+    }
+    return partes.joinToString("")
+}
+
+/** Las medidas por grupo, en el orden en que llegan: «Grupo: a; b · sin grupo». null si no hay. */
+internal fun textoMedidasDetalle(medidas: List<MedidaDetalle>): String? {
+    if (medidas.isEmpty()) return null
+    return medidas.groupBy { it.grupo }.entries.joinToString(" · ") { (grupo, delGrupo) ->
+        val textos = delGrupo.joinToString(if (grupo != null) "; " else " · ") { textoMedida(it.nombre, it.unidad, it.valor) }
+        if (grupo != null) "$grupo: $textos" else textos
     }
 }

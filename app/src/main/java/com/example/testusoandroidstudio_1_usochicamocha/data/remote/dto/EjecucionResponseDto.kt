@@ -60,7 +60,9 @@ data class EjecucionResponseDto(
     /** Cita vencida: motivo del catálogo (id y nombre) o el texto de «Otro motivo». Nulos si no hubo retraso. */
     @SerializedName("motivoRetrasoId") val motivoRetrasoId: Long? = null,
     @SerializedName("motivoRetraso") val motivoRetraso: String? = null,
-    @SerializedName("motivoRetrasoDetalle") val motivoRetrasoDetalle: String? = null
+    @SerializedName("motivoRetrasoDetalle") val motivoRetrasoDetalle: String? = null,
+    /** Backend V61: «¿Otro componente crítico?» escrito; null si nada. */
+    @SerializedName("criticoOtro") val criticoOtro: String? = null
 )
 
 data class ItemRefDto(
@@ -77,7 +79,9 @@ data class ItemRefDto(
     @SerializedName("hallazgoDetalle") val hallazgoDetalle: String? = null,
     /** Solo elementos (backend V59): componente crítico y lo medido. */
     @SerializedName("critico") val critico: Boolean? = null,
-    @SerializedName("medidas") val medidas: List<MedidaValorResponseDto>? = null
+    @SerializedName("medidas") val medidas: List<MedidaValorResponseDto>? = null,
+    /** Solo elementos (backend V61): BUENO, REGULAR o MALO; null si no se dijo. */
+    @SerializedName("estado") val estado: String? = null
 )
 
 /** Espejo de MedidaValorResponse: valor normalizado («0.12», «SI» / «NO», texto de la opción). */
@@ -85,7 +89,9 @@ data class MedidaValorResponseDto(
     @SerializedName("medidaId") val medidaId: Long?,
     @SerializedName("nombre") val nombre: String?,
     @SerializedName("unidad") val unidad: String? = null,
-    @SerializedName("valor") val valor: String?
+    @SerializedName("valor") val valor: String?,
+    /** Grupo de la medida al registrarla («Antes de alinear», backend V61); null = sin grupo. */
+    @SerializedName("grupo") val grupo: String? = null
 )
 
 /** Las medidas que traen id y valor (detalles cacheados antes de V59 no traen la lista: Gson la deja en null). */
@@ -160,7 +166,8 @@ fun EjecucionResponseDto.toEntity(localId: Int): EjecucionEntity {
                         it, e.id, e.detalle, e.equipoId, conHallazgo = e.conHallazgo == true, hallazgoDetalle = e.hallazgoDetalle,
                         critico = e.critico == true, medidas = e.medidasValidas().map { m ->
                             com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor(m.medidaId!!, m.valor!!)
-                        }
+                        },
+                        estado = e.estado
                     )
                 }
             }
@@ -180,7 +187,8 @@ fun EjecucionResponseDto.toEntity(localId: Int): EjecucionEntity {
             lecturasHoras.orEmpty().map { com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaHoras(it.equipoId, it.horas) }
         ),
         motivoRetrasoId = motivoRetrasoId,
-        motivoRetrasoDetalle = motivoRetrasoDetalle
+        motivoRetrasoDetalle = motivoRetrasoDetalle,
+        criticoOtro = criticoOtro?.takeIf { it.isNotBlank() }
     )
 }
 
@@ -213,7 +221,8 @@ fun EjecucionResponseDto.toDomain(): EjecucionDetalle {
             ItemRef(
                 it.id, it.nombre, it.conjuntoId, it.detalle, it.equipoId, it.equipoNombre, it.conHallazgo == true, it.hallazgoDetalle,
                 critico = it.critico == true,
-                medidas = it.medidasValidas().map { m -> MedidaDetalle(m.medidaId!!, m.nombre?.takeIf { n -> n.isNotBlank() } ?: "Medida", m.unidad, m.valor!!) }
+                medidas = it.medidasValidas().map { m -> MedidaDetalle(m.medidaId!!, m.nombre?.takeIf { n -> n.isNotBlank() } ?: "Medida", m.unidad, m.valor!!, m.grupo?.takeIf { g -> g.isNotBlank() }) },
+                estado = it.estado?.trim()?.uppercase()?.takeIf { e -> e.isNotEmpty() }
             )
         },
         conjuntoOtro = conjuntoOtro,
@@ -230,7 +239,8 @@ fun EjecucionResponseDto.toDomain(): EjecucionDetalle {
         lecturasHoras = lecturasHoras.orEmpty().map { LecturaDetalle(it.equipoId, it.equipoNombre, it.horas, it.sospechosa == true) },
         motivoRetrasoId = motivoRetrasoId,
         motivoRetraso = motivoRetraso?.takeIf { it.isNotBlank() },
-        motivoRetrasoDetalle = motivoRetrasoDetalle?.takeIf { it.isNotBlank() }
+        motivoRetrasoDetalle = motivoRetrasoDetalle?.takeIf { it.isNotBlank() },
+        criticoOtro = criticoOtro?.takeIf { it.isNotBlank() }
     )
 }
 

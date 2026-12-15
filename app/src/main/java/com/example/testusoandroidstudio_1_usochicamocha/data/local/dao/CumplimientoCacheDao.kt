@@ -36,6 +36,20 @@ interface CumplimientoCacheDao {
      * cita que el backend ya no devuelve (reprogramada, etc.) desaparece del caché en vez
      * de quedar huérfana.
      */
+    @Query("DELETE FROM mant_cumplimiento_cache WHERE anio = :anio AND mes IS NULL")
+    suspend fun deleteSinMes(anio: Int)
+
+    /** Las citas sin mes de un año (backend V62): «cuando se pueda». */
+    @Query("SELECT * FROM mant_cumplimiento_cache WHERE anio = :anio AND mes IS NULL")
+    fun getSinMesFlow(anio: Int): Flow<List<CumplimientoCacheEntity>>
+
+    /** Como [reemplazarMes], para las citas sin mes del año. */
+    @Transaction
+    suspend fun reemplazarSinMes(anio: Int, citas: List<CumplimientoCacheEntity>) {
+        deleteSinMes(anio)
+        insertAll(citas)
+    }
+
     @Transaction
     suspend fun reemplazarMes(anio: Int, mes: Int, citas: List<CumplimientoCacheEntity>) {
         deleteMes(anio, mes)

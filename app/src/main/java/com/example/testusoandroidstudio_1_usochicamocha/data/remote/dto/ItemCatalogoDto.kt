@@ -14,7 +14,9 @@ data class ItemCatalogoDto(
     @SerializedName("elementos") val elementos: List<ElementoDeConjuntoDto>? = null,
     /** Solo conjuntos (backend V55): varios equipos por estación (Motores) y si llevan horas. */
     @SerializedName("variosEquipos") val variosEquipos: Boolean? = null,
-    @SerializedName("llevaHoras") val llevaHoras: Boolean? = null
+    @SerializedName("llevaHoras") val llevaHoras: Boolean? = null,
+    /** Solo conjuntos (backend V61): se marca por línea y el servidor reparte al motor y a la bomba. */
+    @SerializedName("esPar") val esPar: Boolean? = null
 )
 
 /** Espejo de ElementoDeConjuntoResponse: un elemento dentro de un conjunto. */
@@ -28,7 +30,14 @@ data class ElementoDeConjuntoDto(
     @SerializedName("vidaUtilMeses") val vidaUtilMeses: Int? = null,
     @SerializedName("vidaUtilHoras") val vidaUtilHoras: Int? = null,
     /** Backend V59 (D13): lo que se mide al marcarlo, en orden; null en backends anteriores. */
-    @SerializedName("medidas") val medidas: List<MedidaDto>? = null
+    @SerializedName("medidas") val medidas: List<MedidaDto>? = null,
+    /** Backend V61, conjunto por par: MOTOR, BOMBA o AMBOS; null = los dos. */
+    @SerializedName("destino") val destino: String? = null,
+    /** Backend V61: se pregunta en su propio paso (alineación láser). */
+    @SerializedName("pasoPropio") val pasoPropio: Boolean? = null,
+    /** Backend V61: lista de repuestos compartida que usa; null = los suyos (repuestos ya trae los de la lista). */
+    @SerializedName("listaRepuestosId") val listaRepuestosId: Long? = null,
+    @SerializedName("listaRepuestosNombre") val listaRepuestosNombre: String? = null
 )
 
 /** Espejo de MedidaResponse: una medida de un elemento (NUMERO, SI_NO u OPCION). */
@@ -40,7 +49,9 @@ data class MedidaDto(
     @SerializedName("minimo") val minimo: java.math.BigDecimal? = null,
     @SerializedName("maximo") val maximo: java.math.BigDecimal? = null,
     @SerializedName("entero") val entero: Boolean? = null,
-    @SerializedName("opciones") val opciones: List<String>? = null
+    @SerializedName("opciones") val opciones: List<String>? = null,
+    /** Backend V61: grupo con que se muestra («Antes de alinear»); null = sin grupo. */
+    @SerializedName("grupo") val grupo: String? = null
 )
 
 /** Espejo de RepuestoResponse: un botón del paso «Repuestos». */
@@ -56,15 +67,17 @@ data class RepuestoDto(
 private val gsonRepuestos = com.google.gson.Gson()
 
 /**
- * Los repuestos que el operario ve como botones: sin los «Por revisar» (los escribió otro operario
- * con «Otro» y nadie los ha revisado; si escribe lo mismo, el servidor lo reconoce).
+ * Los repuestos que el operario ve como botones, los de la lista compartida incluidos (backend V61, D19). Los
+ * «Por revisar» (escritos por otro operario con «Otro» y aún sin revisar) también salen, al final y marcados:
+ * así nadie vuelve a escribir la misma referencia. Si alguien escribe lo mismo, el servidor lo reconoce (D26).
  */
-internal fun ElementoDeConjuntoDto.repuestosCatalogo() = repuestos.orEmpty().filter { it.provisional != true }.map {
+internal fun ElementoDeConjuntoDto.repuestosCatalogo() = repuestos.orEmpty().sortedBy { it.provisional == true }.map {
     com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo(
         id = it.id, nombre = it.nombre,
         unidad = it.unidad?.takeIf { u -> u.isNotBlank() }
             ?: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo.UNIDAD_POR_DEFECTO,
-        vidaUtilMeses = it.vidaUtilMeses, vidaUtilHoras = it.vidaUtilHoras
+        vidaUtilMeses = it.vidaUtilMeses, vidaUtilHoras = it.vidaUtilHoras,
+        provisional = it.provisional == true
     )
 }
 
@@ -79,9 +92,17 @@ internal fun ElementoDeConjuntoDto.medidasCatalogo() = medidas.orEmpty().mapNotN
     if (tipo == com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo.OPCION && opciones.isEmpty()) return@mapNotNull null
     com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo(
         id = m.id, nombre = m.nombre.trim(), tipo = tipo!!, unidad = m.unidad?.trim()?.takeIf { it.isNotEmpty() },
-        minimo = m.minimo, maximo = m.maximo, entero = m.entero == true, opciones = opciones
+        minimo = m.minimo, maximo = m.maximo, entero = m.entero == true, opciones = opciones,
+        grupo = m.grupo?.trim()?.takeIf { it.isNotEmpty() }
     )
 }
+
+/** Destinos que el teléfono entiende; uno desconocido (versión nueva del backend) cuenta como «los dos». */
+private val DESTINOS = setOf(
+    com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto.MOTOR,
+    com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto.BOMBA,
+    com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto.AMBOS
+)
 
 private val TIPOS_MEDIDA = setOf(
     com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo.NUMERO,
@@ -97,7 +118,11 @@ fun ItemCatalogoDto.elementosCache() = elementos.orEmpty().mapIndexed { i, e ->
         conjuntoId = id, elementoId = e.id, nombre = e.nombre, pideDetalle = e.pideDetalle == true, orden = i,
         repuestosJson = if (repuestos.isEmpty()) "" else gsonRepuestos.toJson(repuestos),
         vidaCompletoMeses = e.vidaUtilMeses, vidaCompletoHoras = e.vidaUtilHoras,
-        medidasJson = if (medidas.isEmpty()) "" else gsonRepuestos.toJson(medidas)
+        medidasJson = if (medidas.isEmpty()) "" else gsonRepuestos.toJson(medidas),
+        destino = e.destino?.trim()?.uppercase()?.takeIf { it in DESTINOS },
+        pasoPropio = e.pasoPropio == true,
+        listaRepuestosId = e.listaRepuestosId,
+        listaRepuestosNombre = e.listaRepuestosNombre?.trim()?.takeIf { e.listaRepuestosId != null && it.isNotEmpty() }
     )
 }
 
@@ -123,5 +148,5 @@ fun repuestosDeCache(json: String): List<com.example.testusoandroidstudio_1_usoc
 
 fun ItemCatalogoDto.toEntity(tipo: String) = ItemIntervenidoCacheEntity(
     tipo = tipo, id = id, nombre = nombre, disciplina = disciplina, icono = icono,
-    variosEquipos = variosEquipos == true, llevaHoras = llevaHoras == true
+    variosEquipos = variosEquipos == true, llevaHoras = llevaHoras == true, esPar = esPar == true
 )

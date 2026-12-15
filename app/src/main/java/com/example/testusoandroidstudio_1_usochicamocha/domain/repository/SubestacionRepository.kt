@@ -63,6 +63,10 @@ interface SubestacionRepository {
     suspend fun sincronizarCatalogos(): Result<Unit>
     /** Top de observaciones por disciplina y tipo de actividad (clave: "ELECTRICO:INSPECCION", ver [claveObsFrecuentes]), del último sync. */
     fun getObservacionesFrecuentes(): Flow<Map<String, List<String>>>
+    /** Componentes críticos escritos más usados, por código de disciplina, del último sync. */
+    fun getCriticosFrecuentes(): Flow<Map<String, List<String>>>
+    /** Repuestos escritos con «Otro» en las visitas que siguen en cola, por parte («conjuntoId:elementoId»). */
+    fun getRepuestosOtroEnCola(): Flow<Map<String, List<String>>>
 
     // --- Consultas online (usadas hoy solo por el wizard de captura — CapturaViewModel;
     //     necesitan estar "al día" al momento de capturar, así que se dejan online-first) ---
@@ -90,6 +94,12 @@ interface SubestacionRepository {
 
     /** Refresca el caché de un mes puntual desde el backend (best-effort, no bloquea la UI). */
     suspend fun sincronizarCumplimientoMes(anio: Int, mes: Int): Result<Unit>
+
+    /** Citas sin mes de un año (backend V62), del caché: «cuando se pueda». */
+    fun getCumplimientoSinMesFlow(anio: Int): Flow<List<CitaProgramada>>
+
+    /** Baja las citas sin mes del año (backend V62) y reemplaza las del caché. */
+    suspend fun sincronizarCumplimientoSinMes(anio: Int): Result<Unit>
 
     /** Refresca el caché de los 12 meses del año (usado por Pendientes/Home y el sync periódico). */
     suspend fun sincronizarCumplimientoDelAnio(anio: Int): Result<Unit>
@@ -128,3 +138,6 @@ interface SubestacionRepository {
 
 /** Clave del mapa de observaciones frecuentes: cada disciplina tiene las suyas. */
 fun claveObsFrecuentes(disciplina: String, tipoActividad: String): String = "$disciplina:$tipoActividad"
+
+/** Clave de una parte (conjunto y elemento) en los repuestos escritos con «Otro» que siguen en cola. */
+fun claveParteRepuesto(conjuntoId: Long, elementoId: Long): String = "$conjuntoId:$elementoId"

@@ -36,7 +36,9 @@ data class EjecucionDetalle(
     /** Cita vencida: el motivo del catálogo (id y nombre) o el texto de «Otro motivo»; nulos si no hubo retraso. */
     val motivoRetrasoId: Long? = null,
     val motivoRetraso: String? = null,
-    val motivoRetrasoDetalle: String? = null
+    val motivoRetrasoDetalle: String? = null,
+    /** «¿Otro componente crítico?» escrito (V61); null si nada. */
+    val criticoOtro: String? = null
 ) {
     /** Lo que se muestra del retraso: el nombre del motivo o el texto de «Otro motivo»; null si no hay. */
     val textoMotivoRetraso: String?
@@ -88,7 +90,9 @@ data class ItemRef(
     /** Pregunta 21: componente crítico (V59). */
     val critico: Boolean = false,
     /** Lo medido en el elemento (D13), en el orden de la medida. */
-    val medidas: List<MedidaDetalle> = emptyList()
+    val medidas: List<MedidaDetalle> = emptyList(),
+    /** Cómo quedó: BUENO, REGULAR o MALO (V61); null si no se dijo. */
+    val estado: String? = null
 )
 
 /** Una medida de un elemento en la visita, con el nombre y la unidad como estaban al registrarla. */
@@ -97,7 +101,9 @@ data class MedidaDetalle(
     val nombre: String,
     val unidad: String? = null,
     /** Normalizado por el servidor: «0.12», «SI» / «NO» o el texto de la opción. */
-    val valor: String
+    val valor: String,
+    /** Grupo al registrarla («Antes de alinear», V61); null = sin grupo. */
+    val grupo: String? = null
 )
 
 data class EvidenciaDetalle(

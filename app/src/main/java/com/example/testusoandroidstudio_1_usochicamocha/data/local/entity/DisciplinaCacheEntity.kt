@@ -20,11 +20,13 @@ data class DisciplinaCacheEntity(
     /** Backend V55: la visita tiene el paso «Repuestos». */
     @ColumnInfo(defaultValue = "0") val usaRepuestos: Boolean = false,
     /** Backend V59 (Room 62): el paso Resultado pregunta por componentes críticos. */
-    @ColumnInfo(defaultValue = "0") val usaCriticos: Boolean = false
+    @ColumnInfo(defaultValue = "0") val usaCriticos: Boolean = false,
+    /** Backend V61 (Room 66): cada elemento marcado dice cómo quedó. */
+    @ColumnInfo(defaultValue = "0") val usaEstado: Boolean = false
 )
 
 fun DisciplinaCacheEntity.toDomain() = Disciplina(
     codigo = codigo, nombre = nombre, sigla = sigla, orden = orden, capturaMovil = capturaMovil,
     conjuntos = conjuntos, usaElementos = usaElementos, usaEquipos = usaEquipos, usaControles = usaControles,
-    usaRepuestos = usaRepuestos, usaCriticos = usaCriticos
+    usaRepuestos = usaRepuestos, usaCriticos = usaCriticos, usaEstado = usaEstado
 )

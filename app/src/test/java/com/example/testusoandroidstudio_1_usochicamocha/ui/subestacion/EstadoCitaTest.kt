@@ -54,4 +54,17 @@ class EstadoCitaTest {
     fun `cita de mes pasado ejecutada es EJECUTADA`() {
         assertEquals(EstadoCita.EJECUTADA, estadoDeCita(cita(2026, 8, cumple = true), hoy))
     }
+
+    // ---- Citas sin mes (backend V62) ----
+
+    @Test
+    fun `cita sin mes sin ejecutar es CUANDO_SE_PUEDA y nunca vence, ejecutada es EJECUTADA`() {
+        val sinMes = cita(2026, 1, cumple = false).copy(mes = null)
+        assertEquals(EstadoCita.CUANDO_SE_PUEDA, estadoDeCita(sinMes, hoy))
+        assertEquals(EstadoCita.CUANDO_SE_PUEDA, estadoDeCita(sinMes, LocalDate.of(2026, 12, 31)))
+        assertEquals(EstadoCita.EJECUTADA, estadoDeCita(sinMes.copy(cumple = true, ejecutado = 1), hoy))
+        assertEquals("Hasta el 31/12/2026", periodoDeCita(sinMes))
+        assertEquals("9/2026", periodoDeCita(cita(2026, 9, cumple = false)))
+        assertEquals("Cuando se pueda", etiquetaDeEstado(EstadoCita.CUANDO_SE_PUEDA))
+    }
 }

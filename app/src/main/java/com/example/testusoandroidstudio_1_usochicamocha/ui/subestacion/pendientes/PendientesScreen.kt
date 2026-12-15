@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.pendientes
 
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.periodoDeCita
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -166,7 +167,7 @@ fun PendientesScreen(
                             val capturaHabilitada = disciplinas.capturaMovil(citaUi.cita.disciplina)
                             PendienteRow(citaUi, capturaHabilitada) {
                                 when (citaUi.estado) {
-                                    EstadoCita.PENDIENTE, EstadoCita.VENCIDA -> if (!capturaHabilitada) {
+                                    EstadoCita.PENDIENTE, EstadoCita.VENCIDA, EstadoCita.CUANDO_SE_PUEDA -> if (!capturaHabilitada) {
                                         scope.launch { snackbarHostState.showSnackbar(mensajeCapturaEnDesarrollo(citaUi.cita.disciplina)) }
                                     } else onNavigateToCaptura(
                                         citaUi.cita.programacionId,
@@ -174,7 +175,7 @@ fun PendientesScreen(
                                         citaUi.cita.actividadId,
                                         citaUi.cita.actividadNombre.startsWith("Inspecci", ignoreCase = true),
                                         citaUi.estado == EstadoCita.VENCIDA,
-                                        citaUi.cita.mes
+                                        citaUi.cita.mes ?: -1
                                     )
                                     // Una ejecución no programada ya trae su propio ejecucionId (no
                                     // tiene programacionId real: ver CitaProgramada/EjecucionNoProgramadaCacheEntity),
@@ -253,7 +254,7 @@ private fun PendienteRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: ()
             ) {
                 val meta = when (citaUi.estado) {
                     EstadoCita.EJECUTADA -> if (citaUi.cita.enCola) "Guardado · en cola de envío" else "Registro completo"
-                    else -> if (citaUi.cita.noEnviada) MENSAJE_NO_ENVIADA else "${citaUi.cita.mes}/${citaUi.cita.anio}"
+                    else -> if (citaUi.cita.noEnviada) MENSAJE_NO_ENVIADA else periodoDeCita(citaUi.cita)
                 }
                 SubestacionType.CardMeta(meta)
                 val soloConsulta = !capturaHabilitada && citaUi.estado != EstadoCita.EJECUTADA

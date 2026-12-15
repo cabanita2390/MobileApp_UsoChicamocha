@@ -57,7 +57,14 @@ internal fun CamposMedidas(
             "$titulo · medidas opcionales",
             color = SubestacionColors.TextSecondary, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp
         )
-        medidas.forEach { m ->
+        medidas.forEachIndexed { i, m ->
+            // Grupo («Antes de alinear», backend V61): su título va antes de la primera medida del grupo.
+            if (m.grupo != null && m.grupo != medidas.getOrNull(i - 1)?.grupo) {
+                Text(
+                    m.grupo, color = SubestacionColors.Purple, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = if (i == 0) 0.dp else 4.dp)
+                )
+            }
             val escrito = uiState.medidasEscritas[marca]?.get(m.id).orEmpty()
             when (m.tipo) {
                 MedidaCatalogo.NUMERO -> CampoNumero(m, escrito, uiState.lecturaMedida(marca, m)) { viewModel.onMedidaChange(marca, m.id, it) }

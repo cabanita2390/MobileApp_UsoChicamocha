@@ -3,6 +3,7 @@ package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.Disciplina
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.DisciplinasVigentes
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcado
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoOtro
 import android.content.Context
@@ -138,6 +139,8 @@ class CapturaViewModelTest {
         every { obtenerActividadesCacheUseCase() } returns flowOf(emptyList())
         every { tokenManager.getUsername() } returns flowOf("tecnico.test")
         every { obtenerObservacionesFrecuentesUseCase() } returns flowOf(emptyMap())
+        every { obtenerObservacionesFrecuentesUseCase.criticos() } returns flowOf(emptyMap())
+        every { obtenerObservacionesFrecuentesUseCase.repuestosEnCola() } returns flowOf(emptyMap())
         coEvery { localSyncCoordinator.coordinateSync(any()) } returns Result.success(Unit)
         coEvery { obtenerPendientesUseCase(any(), any()) } returns Result.success(emptyList())
         coEvery { obtenerCitaLocalUseCase(any()) } returns null
@@ -2377,6 +2380,66 @@ class CapturaViewModelTest {
         assertEquals(listOf(true, false), e.map { it.critico })
         assertEquals(listOf("0.2", "SI"), e.first().medidas.map { it.valor })
         assertTrue(e.last().medidas.isEmpty())
+    }
+
+    // ---- Edición de una visita por par (backend V61) ----
+
+    private val parEM = ItemIntervenido(
+        id = 510L, nombre = "Motor-bomba", disciplina = "ELECTROMECANICO", tipo = ItemIntervenido.CONJUNTO,
+        elementos = listOf(ElementoDeConjunto(603L, "Acople")), variosEquipos = true, esPar = true
+    )
+    private val motorL1 = EquipoCatalogo(
+        id = 61L, estacionId = estacion.id, conjuntoId = parEM.id, nombre = "Motor 1", conjuntoIds = listOf(parEM.id),
+        subsistemaId = 11L, subsistemaNombre = "Línea 1", rolPar = EquipoCatalogo.ROL_MOTOR
+    )
+    private val bombaL1 = motorL1.copy(id = 62L, nombre = "Bomba 1", rolPar = EquipoCatalogo.ROL_BOMBA)
+
+    @Test
+    fun `editar una visita por par vuelve lo marcado a su linea y manda estado y critico escrito`() = runTest {
+        DisciplinasVigentes.actualizar(
+            listOf(
+                Disciplina("ELECTROMECANICO", "Electromecánico", "M", 3, true, Disciplina.CONJUNTOS_OBLIGATORIO, true, true, false,
+                    usaRepuestos = false, usaCriticos = true, usaEstado = true)
+            )
+        )
+        every { obtenerActividadesCacheUseCase() } returns flowOf(listOf(actividadMecanica))
+        every { obtenerItemsIntervenidosUseCase() } returns flowOf(listOf(parEM))
+        every { obtenerEquiposUseCase() } returns flowOf(listOf(motorL1, bombaL1))
+        // El servidor guardó el acople repartido: una fila en el motor y otra en la bomba.
+        coEvery { obtenerDetalleEjecucionUseCase(58L) } returns Result.success(
+            detalleFixture().copy(
+                id = 58L, disciplina = "ELECTROMECANICO", estacionId = estacion.id, actividadId = actividadMecanica.id,
+                actividadNombre = actividadMecanica.nombre, conjuntos = listOf(ItemRef(parEM.id, parEM.nombre)),
+                elementos = listOf(
+                    ItemRef(603L, "Acople", conjuntoId = parEM.id, equipoId = motorL1.id, estado = "REGULAR"),
+                    ItemRef(603L, "Acople", conjuntoId = parEM.id, equipoId = bombaL1.id, estado = "REGULAR")
+                ),
+                criticoOtro = "Válvula de pie"
+            )
+        )
+        var enviada: EjecucionEdicion? = null
+        coEvery { editarEjecucionUseCase(58L, any()) } answers { enviada = secondArg(); Result.success(detalleFixture()) }
+        createViewModel()
+        advanceUntilIdle()
+        viewModel.cargarParaEditar(58L)
+        advanceUntilIdle()
+
+        val marca = MarcaElemento(parEM.id, 603L, subsistemaId = 11L)
+        val s = viewModel.uiState.value
+        assertEquals(setOf(marca), s.elementosMarcados)
+        assertEquals(mapOf(marca to "REGULAR"), s.estados)
+        assertTrue(s.componenteCritico)
+        assertEquals("Válvula de pie", s.criticoOtro)
+
+        viewModel.onMotivoEdicionChange("Se corrige el estado del acople")
+        repeat(viewModel.uiState.value.nSteps) { viewModel.onSiguiente() }
+        advanceUntilIdle()
+
+        val e = enviada!!
+        assertEquals(listOf(11L), e.elementosMarcados!!.map { it.subsistemaId })
+        assertEquals(listOf<Long?>(null), e.elementosMarcados!!.map { it.equipoId })
+        assertEquals(listOf("REGULAR"), e.elementosMarcados!!.map { it.estado })
+        assertEquals("Válvula de pie", e.criticoOtro)
     }
 
     @Test

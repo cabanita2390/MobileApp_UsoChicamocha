@@ -21,4 +21,9 @@ class ObtenerCronogramaUseCase @Inject constructor(
     suspend fun refrescar(anio: Int, mes: Int): Result<Unit> {
         return repository.sincronizarCumplimientoMes(anio, mes)
     }
+
+    /** Las citas sin mes del año (backend V62): «Cuando se pueda», aparte del mes. */
+    fun sinMes(anio: Int): Flow<List<CitaProgramada>> = repository.getCumplimientoSinMesFlow(anio)
+
+    suspend fun refrescarSinMes(anio: Int): Result<Unit> = repository.sincronizarCumplimientoSinMes(anio)
 }

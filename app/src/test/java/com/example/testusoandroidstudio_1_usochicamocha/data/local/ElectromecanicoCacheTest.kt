@@ -144,4 +144,26 @@ class ElectromecanicoCacheTest {
         assertEquals(listOf(MedidaValor(41L, "0.12"), MedidaValor(42L, "SI")), local.first().medidas)
         assertEquals(listOf(true, false), local.map { it.critico })
     }
+
+    @Test
+    fun `el detalle trae el grupo de cada medida, el estado y el critico escrito`() {
+        val base = EjecucionResponseDto(
+            id = 10L, fecha = "2026-12-03", mesEjecucion = 12, semanaEjecucion = 1, estacionId = 10L, estacionNombre = "Duitama",
+            disciplina = "ELECTROMECANICO", tipoMantenimiento = "PREVENTIVO", tipoActividad = "MANTENIMIENTO", actividadId = 22L,
+            actividadNombre = "Mantenimiento", esProgramada = true, motivoNoCatalogado = null, resultado = "CONFORME",
+            observaciones = "Bien", descripcionLibre = null, responsable = "op", uuidCliente = "u-10", evidencias = emptyList(),
+            evidenciaPendiente = false, ediciones = emptyList(), criticoOtro = "Base del motor",
+            elementos = listOf(
+                ItemRefDto(401L, "Alineación láser", conjuntoId = 201L, equipoId = 31L, estado = "malo", medidas = listOf(
+                    MedidaValorResponseDto(41L, "Horizontal", "mm", "0.42", grupo = "Antes de alinear"),
+                    MedidaValorResponseDto(42L, "Pata coja", null, "SI", grupo = " ")
+                ))
+            )
+        )
+        val d = base.toDomain()
+        assertEquals("Base del motor", d.criticoOtro)
+        assertEquals("MALO", d.elementos.single().estado)
+        // Un grupo en blanco cuenta como sin grupo.
+        assertEquals(listOf("Antes de alinear", null), d.elementos.single().medidas.map { it.grupo })
+    }
 }

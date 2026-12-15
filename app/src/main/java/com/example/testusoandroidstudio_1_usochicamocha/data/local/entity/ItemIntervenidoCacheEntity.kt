@@ -18,10 +18,12 @@ data class ItemIntervenidoCacheEntity(
     val icono: String? = null,
     /** Solo conjuntos (backend V55): varios equipos por estación y si llevan horas. */
     @ColumnInfo(defaultValue = "0") val variosEquipos: Boolean = false,
-    @ColumnInfo(defaultValue = "0") val llevaHoras: Boolean = false
+    @ColumnInfo(defaultValue = "0") val llevaHoras: Boolean = false,
+    /** Solo conjuntos (backend V61, Room 66): por par motor-bomba, se marca por línea. */
+    @ColumnInfo(defaultValue = "0") val esPar: Boolean = false
 )
 
 fun ItemIntervenidoCacheEntity.toDomain() = ItemIntervenido(
     id = id, nombre = nombre, disciplina = disciplina, tipo = tipo, icono = icono,
-    variosEquipos = variosEquipos, llevaHoras = llevaHoras
+    variosEquipos = variosEquipos, llevaHoras = llevaHoras, esPar = esPar
 )

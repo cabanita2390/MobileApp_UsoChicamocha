@@ -26,11 +26,14 @@ data class EquipoCacheEntity(
     @ColumnInfo(defaultValue = "") val conjuntoIds: String = "",
     /** Subsistema o línea de bombeo (D12, Room 62); null si no es de una línea. */
     val subsistemaId: Long? = null,
-    val subsistemaNombre: String? = null
+    val subsistemaNombre: String? = null,
+    /** Backend V61 (Room 66): MOTOR o BOMBA en el par de su línea; null si no es de un par. */
+    val rolPar: String? = null
 )
 
 fun EquipoCacheEntity.toDomain() = EquipoCatalogo(
     id = id, estacionId = estacionId, conjuntoId = conjuntoId, nombre = nombre, llevaHoras = llevaHoras,
     orden = orden, ultimaLecturaHoras = ultimaLecturaHoras, ultimaLecturaFecha = ultimaLecturaFecha,
-    conjuntoIds = idsDeCsv(conjuntoIds), subsistemaId = subsistemaId, subsistemaNombre = subsistemaNombre
+    conjuntoIds = idsDeCsv(conjuntoIds), subsistemaId = subsistemaId, subsistemaNombre = subsistemaNombre,
+    rolPar = rolPar
 )

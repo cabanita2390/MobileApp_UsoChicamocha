@@ -22,5 +22,13 @@ data class ConjuntoElementoCacheEntity(
     val vidaCompletoMeses: Int? = null,
     val vidaCompletoHoras: Int? = null,
     /** Lo que se mide al marcarlo (D13, backend V59; Room 62), en JSON ("" = nada o caché anterior). */
-    @ColumnInfo(defaultValue = "") val medidasJson: String = ""
+    @ColumnInfo(defaultValue = "") val medidasJson: String = "",
+    /** Backend V61 (Room 66), conjunto por par: MOTOR, BOMBA o AMBOS; null = los dos. */
+    val destino: String? = null,
+    /** Backend V61 (Room 66): se pregunta en su propio paso. */
+    @ColumnInfo(defaultValue = "0") val pasoPropio: Boolean = false,
+    /** Backend V61 (Room 66): lista de repuestos compartida; null = los suyos. */
+    val listaRepuestosId: Long? = null,
+    /** Nombre de esa lista («Rodamientos de bombas», Room 68); null = sin lista o caché anterior. */
+    val listaRepuestosNombre: String? = null
 )

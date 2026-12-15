@@ -60,6 +60,7 @@ internal fun PasoResultado(uiState: CapturaUiState, viewModel: CapturaViewModel)
             }
         }
         // Con hallazgo: dónde está el problema, sobre lo que marcó en «¿Qué se intervino?».
+        item { EstadoElementos(uiState, viewModel) }
         item { DondeProblema(uiState, viewModel) }
         // Pregunta 21 (las disciplinas que la usan): aparte del resultado, también en Conforme.
         item { ComponenteCritico(uiState, viewModel) }

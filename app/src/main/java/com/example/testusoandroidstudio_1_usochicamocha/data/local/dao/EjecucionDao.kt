@@ -91,6 +91,10 @@ interface EjecucionDao {
     @Query("SELECT * FROM pending_mant_ejecucion WHERE programacionId IS NOT NULL AND descartado = 0")
     fun getConCitaFlow(): Flow<List<EjecucionEntity>>
 
+    /** Repuestos (JSON) de las visitas que siguen en la cola de este teléfono, para sugerir lo escrito con «Otro». */
+    @Query("SELECT repuestosJson FROM pending_mant_ejecucion WHERE isSynced = 0 AND descartado = 0 AND repuestosJson != ''")
+    fun repuestosEnColaFlow(): Flow<List<String>>
+
     @Query("SELECT * FROM pending_mant_ejecucion WHERE programacionId IS NOT NULL AND descartado = 0")
     suspend fun getConCita(): List<EjecucionEntity>
 

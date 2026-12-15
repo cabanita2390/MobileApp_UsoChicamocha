@@ -511,7 +511,7 @@ internal fun PasoActividad(uiState: CapturaUiState, viewModel: CapturaViewModel)
                         .border(1.5.dp, SubestacionColors.AmberBorder, SubestacionShapes.Card).padding(14.dp)
                 ) {
                     Text(
-                        "Esta actividad coincide con una cita $estadoLabel del cronograma (${nombreMes(cita.mes)} ${cita.anio}). ¿Vinculamos este registro a esa cita?",
+                        "Esta actividad coincide con una cita $estadoLabel del cronograma (${cita.mes?.let { nombreMes(it) } ?: "sin mes"} ${cita.anio}). ¿Vinculamos este registro a esa cita?",
                         color = SubestacionColors.Amber, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 17.sp
                     )
                     Row(Modifier.padding(top = 11.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {

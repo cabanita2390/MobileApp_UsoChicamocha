@@ -185,6 +185,13 @@ interface ApiService {
         @Query("limite") limite: Int = 5
     ): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.ObservacionesFrecuentesDto>>
 
+    /** «¿Otro componente crítico?» más escritos de una disciplina (backend V61). */
+    @GET("v1/substation/criticos/frecuentes")
+    suspend fun getCriticosFrecuentes(
+        @Query("disciplina") disciplina: String,
+        @Query("limite") limite: Int = 10
+    ): Response<List<String>>
+
     @GET("v1/substation/programacion")
     suspend fun getProgramacionSubestacion(
         @Query("estacionId") estacionId: Long,
@@ -226,7 +233,9 @@ interface ApiService {
         @Query("anio") anio: Int,
         @Query("mes") mes: Int? = null,
         /** null = todas las disciplinas. */
-        @Query("disciplina") disciplina: String? = null
+        @Query("disciplina") disciplina: String? = null,
+        /** Backend V62: con mes null y true, las citas sin mes. */
+        @Query("incluirSinMes") incluirSinMes: Boolean? = null
     ): Response<List<CumplimientoDto>>
 
     /**

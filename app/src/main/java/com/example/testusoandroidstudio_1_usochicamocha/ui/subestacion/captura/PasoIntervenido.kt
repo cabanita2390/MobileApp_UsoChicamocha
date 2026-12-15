@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Plumbing
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -63,7 +64,7 @@ import java.text.Normalizer
  * Material que muestra el selector. Si todavía no llegó del servidor (caché anterior), se deduce por
  * el nombre; si no, el genérico.
  */
-private fun iconoConjunto(conjunto: ItemIntervenido): ImageVector = when (conjunto.icono) {
+internal fun iconoConjunto(conjunto: ItemIntervenido): ImageVector = when (conjunto.icono) {
     "SUBESTACION" -> Icons.Filled.ElectricalServices
     "GABINETE" -> Icons.Filled.Dns
     "RED_MT" -> Icons.Filled.Cable
@@ -75,6 +76,8 @@ private fun iconoConjunto(conjunto: ItemIntervenido): ImageVector = when (conjun
     "SENSOR" -> Icons.Filled.Sensors
     "CONTROL" -> Icons.Filled.Tune
     "ENERGIA" -> Icons.Filled.Power
+    "BOMBA" -> Icons.Filled.WaterDrop
+    "VALVULA" -> Icons.Filled.Plumbing
     else -> iconoPorNombre(conjunto.nombre)
 }
 
@@ -87,10 +90,10 @@ private fun iconoPorNombre(nombre: String): ImageVector = when (val n = sinTilde
     "motores" -> Icons.Filled.Settings
     "transformador" -> Icons.Filled.ElectricBolt
     "postes" -> Icons.Filled.CellTower
-    // Sin código de ícono en el backend todavía (Electromecánico): por lo que dice el nombre.
+    // Conjunto sin ícono elegido en la web: por lo que dice el nombre (los mismos de BOMBA y VALVULA).
     else -> when {
         "bomba" in n -> Icons.Filled.WaterDrop
-        "valvula" in n -> Icons.Filled.Tune
+        "valvula" in n -> Icons.Filled.Plumbing
         "motor" in n -> Icons.Filled.Settings
         else -> Icons.Filled.Power
     }
@@ -99,10 +102,14 @@ private fun iconoPorNombre(nombre: String): ImageVector = when (val n = sinTilde
 internal fun sinTildes(texto: String): String =
     Normalizer.normalize(texto, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase().trim()
 
-/** Elementos de un conjunto que coinciden con la búsqueda (todos si no se busca nada). */
+/**
+ * Elementos de un conjunto que coinciden con la búsqueda (todos si no se busca nada). Los de paso aparte
+ * (alineación láser) no salen aquí: se preguntan en su propio paso.
+ */
 internal fun elementosVisibles(conjunto: ItemIntervenido, busqueda: String): List<ElementoDeConjunto> {
     val q = sinTildes(busqueda)
-    return if (q.isEmpty()) conjunto.elementos else conjunto.elementos.filter { sinTildes(it.nombre).contains(q) }
+    val aqui = conjunto.elementos.filterNot { it.pasoPropio }
+    return if (q.isEmpty()) aqui else aqui.filter { sinTildes(it.nombre).contains(q) }
 }
 
 /**
@@ -117,7 +124,7 @@ internal fun PasoIntervenido(uiState: CapturaUiState, viewModel: CapturaViewMode
     val marcados = uiState.conjuntosMarcados
     val nConjuntos = uiState.conjuntosSeleccionados.size + if (uiState.conjuntoOtroActivo && uiState.conjuntoOtro.isNotBlank()) 1 else 0
     val nElementos = uiState.elementosAEnviar.size + uiState.otrosAEnviar.size
-    val totalElementos = marcados.sumOf { it.elementos.size }
+    val totalElementos = marcados.sumOf { c -> c.elementos.count { !it.pasoPropio } }
 
     LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
@@ -174,6 +181,31 @@ internal fun PasoIntervenido(uiState: CapturaUiState, viewModel: CapturaViewMode
             }
         }
 
+        // «¿Cuál línea?»: en los conjuntos por par con más de una línea (backend V61). El motor y la bomba van juntos.
+        marcados.filter { uiState.preguntaLinea(it) }.forEach { conjunto ->
+            val lineas = uiState.lineasDe(conjunto)
+            val elegidas = uiState.lineasElegidas[conjunto.id].orEmpty()
+            item(key = "linea_${conjunto.id}") {
+                PreguntaCual(
+                    titulo = "¿Cuál línea? · ${conjunto.nombre}",
+                    ayuda = "${uiState.estacionNombre.ifBlank { "La estación" }} tiene ${lineas.size} · puedes marcar varias",
+                    falta = elegidas.isEmpty()
+                )
+            }
+            lineas.chunked(3).forEachIndexed { i, fila ->
+                item(key = "linea_${conjunto.id}_$i") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        fila.forEach { l ->
+                            ChipEquipo(l.nombre, l.equipos.ifBlank { null }, l.id in elegidas, Modifier.weight(1f)) {
+                                viewModel.onLineaToggle(conjunto.id, l.id)
+                            }
+                        }
+                        repeat(3 - fila.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+
         item { Box(Modifier.fillMaxWidth().height(1.dp).background(SubestacionColors.PurpleBorderLight)) }
 
         item {
@@ -207,16 +239,19 @@ internal fun PasoIntervenido(uiState: CapturaUiState, viewModel: CapturaViewMode
             if (gruposDelConjunto.isEmpty()) {
                 // Con varios equipos y ninguno elegido todavía: sus elementos aparecen al elegir.
                 item(key = "elige_${conjunto.id}") {
-                    SubestacionType.Hint("Elige arriba cuál ${nombreDeLosEquipos(uiState.equiposDe(conjunto.id))}: aquí aparecen sus elementos.")
+                    SubestacionType.Hint(
+                        if (uiState.preguntaLinea(conjunto)) "Elige arriba la línea de ${conjunto.nombre}: aquí aparecen sus elementos."
+                        else "Elige arriba cuál ${nombreDeLosEquipos(uiState.equiposDe(conjunto.id))}: aquí aparecen sus elementos."
+                    )
                 }
             }
             gruposDelConjunto.forEach { g ->
-                val llave = "${conjunto.id}_${g.equipoId ?: 0}"
+                val llave = "${conjunto.id}_${g.equipoId ?: 0}_${g.subsistemaId ?: 0}"
                 // Cada grupo con su título si hay más de uno o si es un equipo elegido: así no se confunden.
                 if (grupos.size > 1 || g.elegido) {
                     item(key = "titulo_$llave") { TituloConjunto(conjunto, g.titulo) }
                 }
-                if (conjunto.elementos.isEmpty()) {
+                if (conjunto.elementos.none { !it.pasoPropio }) {
                     item(key = "vacio_$llave") { SubestacionType.Hint("Este conjunto no tiene elementos en la lista. Usa «Otro elemento».") }
                 } else if (visibles.isEmpty()) {
                     item(key = "nada_$llave") { SubestacionType.Hint("Ningún elemento de ${g.titulo} coincide.") }
@@ -225,31 +260,31 @@ internal fun PasoIntervenido(uiState: CapturaUiState, viewModel: CapturaViewMode
                     item(key = "fila_${llave}_$i") {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             fila.forEach { e ->
-                                val on = MarcaElemento(conjunto.id, e.id, g.equipoId) in uiState.elementosMarcados
-                                CasillaElemento(e.nombre, on, Modifier.weight(1f)) { viewModel.onElementoToggle(conjunto.id, e.id, g.equipoId) }
+                                val on = g.marca(e.id) in uiState.elementosMarcados
+                                CasillaElemento(e.nombre, on, Modifier.weight(1f)) { viewModel.onElementoToggle(conjunto.id, e.id, g.equipoId, g.subsistemaId) }
                             }
                             if (fila.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
                 // Los marcados que piden texto: cómo se encuentra (opcional).
-                conjunto.elementos.filter { it.pideDetalle && MarcaElemento(conjunto.id, it.id, g.equipoId) in uiState.elementosMarcados }.forEach { e ->
+                conjunto.elementos.filter { !it.pasoPropio && it.pideDetalle && g.marca(it.id) in uiState.elementosMarcados }.forEach { e ->
                     item(key = "detalle_${llave}_${e.id}") {
                         CampoOtro(
                             if (g.elegido) "${e.nombre} de ${g.titulo} · ¿cómo se encuentra?" else "${e.nombre} · ¿cómo se encuentra?",
-                            uiState.detallesElemento[MarcaElemento(conjunto.id, e.id, g.equipoId)] ?: "",
+                            uiState.detallesElemento[g.marca(e.id)] ?: "",
                             "Ej. Con óxido en la tapa",
-                            { viewModel.onDetalleElementoChange(conjunto.id, e.id, it, g.equipoId) },
+                            { viewModel.onDetalleElementoChange(conjunto.id, e.id, it, g.equipoId, g.subsistemaId) },
                             unaLinea = false
                         )
                     }
                 }
                 // Lo que se mide en los marcados que lo piden (D13): opcional, por cada equipo.
-                conjunto.elementos.filter { it.medidas.isNotEmpty() && MarcaElemento(conjunto.id, it.id, g.equipoId) in uiState.elementosMarcados }.forEach { e ->
+                conjunto.elementos.filter { !it.pasoPropio && it.medidas.isNotEmpty() && g.marca(it.id) in uiState.elementosMarcados }.forEach { e ->
                     item(key = "medidas_${llave}_${e.id}") {
                         CamposMedidas(
                             if (g.elegido) "${e.nombre} de ${g.titulo}" else e.nombre,
-                            MarcaElemento(conjunto.id, e.id, g.equipoId), e.medidas, uiState, viewModel
+                            g.marca(e.id), e.medidas, uiState, viewModel
                         )
                     }
                 }
@@ -266,6 +301,20 @@ internal fun PasoIntervenido(uiState: CapturaUiState, viewModel: CapturaViewMode
                         "¿Qué otro elemento?", uiState.otrosElementos[conjunto.id] ?: "", "Ej. Bornera auxiliar",
                         { viewModel.onElementoOtroChange(conjunto.id, it) }
                     )
+                }
+                // En un conjunto por par: de cuál es (obligatorio). El servidor lo crea con ese destino.
+                if (uiState.esParConLineas(conjunto)) {
+                    item(key = "otro_destino_${conjunto.id}") {
+                        val elegido = uiState.otrosDestino[conjunto.id]
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PreguntaCual("¿De cuál es?", "Del motor, de la bomba o de los dos", falta = elegido == null)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DESTINOS_OTRO.forEach { (valor, texto) ->
+                                    ChipEquipo(texto, null, elegido == valor, Modifier.weight(1f)) { viewModel.onOtroDestino(conjunto.id, valor) }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

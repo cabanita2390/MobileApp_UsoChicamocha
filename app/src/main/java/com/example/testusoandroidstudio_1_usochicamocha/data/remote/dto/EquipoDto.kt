@@ -18,7 +18,9 @@ data class EquipoDto(
     @SerializedName("conjuntoIds") val conjuntoIds: List<Long>? = null,
     /** Backend V59 (D12): subsistema o línea de bombeo; null si no es de una línea. */
     @SerializedName("subsistemaId") val subsistemaId: Long? = null,
-    @SerializedName("subsistemaNombre") val subsistemaNombre: String? = null
+    @SerializedName("subsistemaNombre") val subsistemaNombre: String? = null,
+    /** Backend V61: MOTOR o BOMBA en el par de su línea; null si no es de un par. */
+    @SerializedName("rolPar") val rolPar: String? = null
 )
 
 fun EquipoDto.toEntity() = EquipoCacheEntity(
@@ -27,5 +29,6 @@ fun EquipoDto.toEntity() = EquipoCacheEntity(
     // Un backend anterior no manda la lista: queda solo el de origen.
     conjuntoIds = (conjuntoIds.orEmpty() + conjuntoId).distinct().joinToString(","),
     subsistemaId = subsistemaId,
-    subsistemaNombre = subsistemaNombre?.trim()?.takeIf { it.isNotEmpty() }
+    subsistemaNombre = subsistemaNombre?.trim()?.takeIf { it.isNotEmpty() },
+    rolPar = rolPar?.trim()?.uppercase()?.takeIf { it == "MOTOR" || it == "BOMBA" }
 )

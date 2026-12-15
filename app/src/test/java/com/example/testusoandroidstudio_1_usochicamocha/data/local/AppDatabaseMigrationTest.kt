@@ -30,7 +30,7 @@ class AppDatabaseMigrationTest {
     private val nombreDb = "migracion_test.db"
 
     private companion object {
-        const val VERSION_ACTUAL = 65
+        const val VERSION_ACTUAL = 68
     }
 
     @Before
@@ -47,7 +47,8 @@ class AppDatabaseMigrationTest {
         AppDatabase.MIGRATION_53_54, AppDatabase.MIGRATION_54_55, AppDatabase.MIGRATION_55_56,
         AppDatabase.MIGRATION_56_57, AppDatabase.MIGRATION_57_58, AppDatabase.MIGRATION_58_59,
         AppDatabase.MIGRATION_59_60, AppDatabase.MIGRATION_60_61, AppDatabase.MIGRATION_61_62,
-        AppDatabase.MIGRATION_62_63, AppDatabase.MIGRATION_63_64, AppDatabase.MIGRATION_64_65
+        AppDatabase.MIGRATION_62_63, AppDatabase.MIGRATION_63_64, AppDatabase.MIGRATION_64_65,
+        AppDatabase.MIGRATION_65_66, AppDatabase.MIGRATION_66_67, AppDatabase.MIGRATION_67_68
     ).filter { it.startVersion >= version }.toTypedArray()
 
     private fun crearBaseEnVersion(version: Int): SQLiteDatabase {
@@ -459,6 +460,130 @@ class AppDatabaseMigrationTest {
             assertEquals(null, pendiente.motivoRetrasoDetalle)
             // El catálogo de motivos queda creado y vacío hasta la próxima descarga.
             assertEquals(0, kotlinx.coroutines.runBlocking { db.motivoRetrasoCacheDao().getAllFlow().first() }.size)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_65_a_66_lo_pendiente_queda_sin_critico_escrito_y_el_catalogo_sin_datos_de_electromecanico() {
+        crearBaseEnVersion(65).apply {
+            execSQL(
+                "INSERT INTO pending_mant_ejecucion (uuidCliente, fecha, mesEjecucion, semanaEjecucion, estacionId, estacionNombre, " +
+                    "tipoMantenimiento, tipoActividad, programacionId, esProgramada, resultado, observaciones, isSynced, isSyncing, syncFallido, " +
+                    "disciplina, conjuntoIds, elementoIds, elementosMarcadosJson, elementosOtrosJson, repuestosJson, lecturasHorasJson, " +
+                    "errorServidor, rechazado, descartado, motivoRetrasoId, motivoRetrasoDetalle) VALUES " +
+                    "('u-5', '2026-12-15', 12, 3, 5, 'Ayalas', 'PREVENTIVO', 'INSPECCION', 92, 1, 'CONFORME', 'Sin novedad', 0, 0, 0, " +
+                    "'ELECTROMECANICO', '', '', '', '', '', '', NULL, 0, 0, 2, NULL)"
+            )
+            execSQL(
+                "INSERT INTO mant_disciplina_cache (codigo, nombre, sigla, orden, capturaMovil, conjuntos, usaElementos, usaEquipos, " +
+                    "usaControles, usaRepuestos, usaCriticos) VALUES ('ELECTROMECANICO', 'Electromecánico', 'EM', 3, 1, 'OBLIGATORIO', 1, 1, 0, 1, 1)"
+            )
+            execSQL(
+                "INSERT INTO mant_conjunto_elemento_cache (conjuntoId, elementoId, nombre, pideDetalle, orden, repuestosJson, medidasJson) " +
+                    "VALUES (7, 70, 'Rodamientos', 0, 1, '', '')"
+            )
+            execSQL(
+                "INSERT INTO mant_equipo_cache (id, estacionId, conjuntoId, nombre, llevaHoras, orden, conjuntoIds) " +
+                    "VALUES (300, 5, 7, 'Motor 1', 1, 1, '7')"
+            )
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(65))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase // aquí corre la migración y la validación del esquema
+            assertEquals(VERSION_ACTUAL, sqlite.version)
+            sqlite.query("SELECT criticoOtro, motivoRetrasoId FROM pending_mant_ejecucion WHERE uuidCliente = 'u-5'").use { c ->
+                c.moveToFirst()
+                assertTrue(c.isNull(0))
+                assertEquals(2L, c.getLong(1))
+            }
+            sqlite.query("SELECT usaEstado, usaCriticos FROM mant_disciplina_cache WHERE codigo = 'ELECTROMECANICO'").use { c ->
+                c.moveToFirst()
+                assertEquals(0, c.getInt(0))
+                assertEquals(1, c.getInt(1))
+            }
+            sqlite.query("SELECT destino, pasoPropio, listaRepuestosId FROM mant_conjunto_elemento_cache WHERE elementoId = 70").use { c ->
+                c.moveToFirst()
+                assertTrue(c.isNull(0))
+                assertEquals(0, c.getInt(1))
+                assertTrue(c.isNull(2))
+            }
+            sqlite.query("SELECT rolPar FROM mant_equipo_cache WHERE id = 300").use { c ->
+                c.moveToFirst()
+                assertTrue(c.isNull(0))
+            }
+            val pendiente = kotlinx.coroutines.runBlocking { db.ejecucionDao().getPendingFlow().first() }.single().toDomain()
+            assertEquals("u-5", pendiente.uuidCliente)
+            assertEquals(null, pendiente.criticoOtro)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_66_a_67_el_cumplimiento_guardado_se_conserva_y_admite_citas_sin_mes() {
+        crearBaseEnVersion(66).apply {
+            execSQL(
+                "INSERT INTO mant_cumplimiento_cache (programacionId, anio, mes, estacionId, estacionNombre, estacionTipo, actividadId, " +
+                    "actividadNombre, disciplina, ejecutado, cumple) VALUES (900, 2026, 12, 5, 'Ayalas', 'BOMBEO', 20, 'Pintura', 'CIVIL', 0, 0)"
+            )
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(66))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase // aquí corre la migración y la validación del esquema
+            assertEquals(VERSION_ACTUAL, sqlite.version)
+            val dao = db.cumplimientoCacheDao()
+            val delMes = kotlinx.coroutines.runBlocking { dao.getPorMesFlow(2026, 12).first() }.single()
+            assertEquals(900L, delMes.programacionId)
+            assertEquals(null, delMes.plazo)
+            kotlinx.coroutines.runBlocking {
+                dao.reemplazarSinMes(2026, listOf(delMes.copy(programacionId = 901, mes = null, plazo = "2026-12-31")))
+            }
+            val sinMes = kotlinx.coroutines.runBlocking { dao.getSinMesFlow(2026).first() }.single()
+            assertEquals(901L, sinMes.programacionId)
+            assertEquals("2026-12-31", sinMes.plazo)
+            // Las sin mes no aparecen en ningún mes, y reemplazar un mes no las borra.
+            kotlinx.coroutines.runBlocking { dao.reemplazarMes(2026, 12, emptyList()) }
+            assertEquals(1, kotlinx.coroutines.runBlocking { dao.getDelAnioFlow(2026).first() }.size)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_67_a_68_el_catalogo_guardado_se_conserva_sin_nombre_de_lista() {
+        crearBaseEnVersion(67).apply {
+            execSQL(
+                "INSERT INTO mant_conjunto_elemento_cache (conjuntoId, elementoId, nombre, pideDetalle, orden, repuestosJson, medidasJson, " +
+                    "pasoPropio, listaRepuestosId) VALUES (7, 70, 'Rodamientos', 0, 1, '', '', 0, 4)"
+            )
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(67))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase // aquí corre la migración y la validación del esquema
+            assertEquals(VERSION_ACTUAL, sqlite.version)
+            val fila = kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().getAllFlow().first() }.single()
+            assertEquals(4L, fila.listaRepuestosId)
+            assertEquals(null, fila.listaRepuestosNombre)
+            kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().reemplazar(listOf(fila.copy(listaRepuestosNombre = "Rodamientos de bombas"))) }
+            assertEquals("Rodamientos de bombas",
+                kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().getAllFlow().first() }.single().listaRepuestosNombre)
         } finally {
             db.close()
         }

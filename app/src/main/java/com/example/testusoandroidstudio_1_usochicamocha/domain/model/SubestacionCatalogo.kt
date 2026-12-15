@@ -31,7 +31,12 @@ data class ItemIntervenido(
     /** Solo conjuntos: cada estación tiene varios (Motores): el operario dice cuál («¿Cuál motor?»). */
     val variosEquipos: Boolean = false,
     /** Solo conjuntos: sus equipos tienen horómetro y la visita pregunta las horas. */
-    val llevaHoras: Boolean = false
+    val llevaHoras: Boolean = false,
+    /**
+     * Solo conjuntos (backend V61): par motor-bomba. Se elige la línea y el servidor reparte cada elemento al
+     * motor, a la bomba o a los dos según su [ElementoDeConjunto.destino].
+     */
+    val esPar: Boolean = false
 ) {
     companion object {
         const val CONJUNTO = "CONJUNTO"
@@ -52,8 +57,22 @@ data class ElementoDeConjunto(
     val vidaCompletoMeses: Int? = null,
     val vidaCompletoHoras: Int? = null,
     /** Lo que se mide al marcarlo (D13, backend V59), en su orden; definido en Configuración (web). */
-    val medidas: List<MedidaCatalogo> = emptyList()
-)
+    val medidas: List<MedidaCatalogo> = emptyList(),
+    /** Conjunto por par (backend V61): [MOTOR], [BOMBA] o [AMBOS]; null = los dos. */
+    val destino: String? = null,
+    /** Se pregunta en su propio paso (alineación láser), no en «¿Qué se intervino?» (backend V61). */
+    val pasoPropio: Boolean = false,
+    /** Lista de repuestos compartida que usa (backend V61); null = los suyos. [repuestos] ya trae los de la lista. */
+    val listaRepuestosId: Long? = null,
+    /** Nombre de esa lista, para decir de dónde salen los botones; null si no hay o aún no llegó. */
+    val listaRepuestosNombre: String? = null
+) {
+    companion object {
+        const val MOTOR = "MOTOR"
+        const val BOMBA = "BOMBA"
+        const val AMBOS = "AMBOS"
+    }
+}
 
 /**
  * Una medida de un elemento (D13): número con unidad y rango, Sí / No, o una opción. Todas opcionales;
@@ -68,7 +87,9 @@ data class MedidaCatalogo(
     val minimo: java.math.BigDecimal? = null,
     val maximo: java.math.BigDecimal? = null,
     val entero: Boolean = false,
-    val opciones: List<String> = emptyList()
+    val opciones: List<String> = emptyList(),
+    /** Grupo con que se muestra («Antes de alinear», backend V61); null = sin grupo. */
+    val grupo: String? = null
 ) {
     companion object {
         const val NUMERO = "NUMERO"
@@ -92,7 +113,9 @@ data class RepuestoCatalogo(
     val nombre: String,
     val unidad: String = UNIDAD_POR_DEFECTO,
     val vidaUtilMeses: Int? = null,
-    val vidaUtilHoras: Int? = null
+    val vidaUtilHoras: Int? = null,
+    /** «Por revisar»: lo escribió un operario con «Otro» y el administrador aún no lo revisa (D19). */
+    val provisional: Boolean = false
 ) {
     companion object {
         const val UNIDAD_POR_DEFECTO = "unidad"
@@ -120,10 +143,17 @@ data class EquipoCatalogo(
     val conjuntoIds: List<Long> = emptyList(),
     /** Subsistema o línea de bombeo (D12); null si el equipo no es de una línea. */
     val subsistemaId: Long? = null,
-    val subsistemaNombre: String? = null
+    val subsistemaNombre: String? = null,
+    /** Su papel en el par motor-bomba de su línea (backend V61): «MOTOR» o «BOMBA»; null si no es de un par. */
+    val rolPar: String? = null
 ) {
     /** Aparece en ese conjunto (con caché vieja, sin [conjuntoIds], solo en el de origen). */
     fun estaEn(conjunto: Long): Boolean = if (conjuntoIds.isEmpty()) conjuntoId == conjunto else conjunto in conjuntoIds
+
+    companion object {
+        const val ROL_MOTOR = "MOTOR"
+        const val ROL_BOMBA = "BOMBA"
+    }
 
     /** «Motor eléctrico 1 · Subsistema 1», o solo el nombre si no es de una línea. */
     val nombreConSubsistema: String
@@ -146,7 +176,11 @@ data class ElementoMarcado(
     /** Pregunta 21: es un componente crítico (backend V59; solo en disciplinas con usaCriticos). */
     val critico: Boolean = false,
     /** Lo medido en el elemento (D13); vacío = nada. */
-    val medidas: List<MedidaValor> = emptyList()
+    val medidas: List<MedidaValor> = emptyList(),
+    /** Cómo quedó: BUENO, REGULAR o MALO (backend V61); null = no se reportó. */
+    val estado: String? = null,
+    /** Conjunto por par: la línea marcada; el servidor reparte al motor y a la bomba (backend V61). */
+    val subsistemaId: Long? = null
 )
 
 /**
@@ -164,7 +198,9 @@ data class RepuestoCambiado(
     val cantidad: Int = 1,
     val nombre: String = "",
     val unidad: String = RepuestoCatalogo.UNIDAD_POR_DEFECTO,
-    val proximoCambioFecha: String? = null
+    val proximoCambioFecha: String? = null,
+    /** Conjunto por par: la línea donde se cambió; el servidor elige motor o bomba (backend V61). */
+    val subsistemaId: Long? = null
 )
 
 /** Horas que marcaba el horómetro de un equipo en la visita. */
@@ -176,7 +212,15 @@ data class LecturaHoras(
 /** "Otro" en los elementos de un conjunto: el backend lo agrega a ese conjunto para la próxima vez. */
 data class ElementoOtro(
     val conjuntoId: Long,
-    val texto: String
+    val texto: String,
+    /** Equipo donde se trabajó (Motor 3); null en conjuntos de un solo equipo o por par. */
+    val equipoId: Long? = null,
+    /** Cómo quedó (backend V61); null = no se reportó. */
+    val estado: String? = null,
+    /** Conjunto por par: si es del MOTOR, de la BOMBA o de AMBOS (backend V61). */
+    val destino: String? = null,
+    /** Conjunto por par: la línea marcada. */
+    val subsistemaId: Long? = null
 )
 
 /**
@@ -194,7 +238,8 @@ data class ElementoOtro(
 data class CitaProgramada(
     val programacionId: Long,
     val anio: Int,
-    val mes: Int,
+    /** null = cita sin mes (backend V62): «cuando se pueda» hasta el 31/12; no cuenta en el cumplimiento. */
+    val mes: Int?,
     val estacionId: Long,
     val estacionNombre: String,
     val estacionTipo: String,

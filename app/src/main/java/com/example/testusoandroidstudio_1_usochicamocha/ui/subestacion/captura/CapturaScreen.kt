@@ -256,9 +256,11 @@ fun CapturaScreen(
                         uiState.pasoActual == uiState.pasoRetraso && uiState.faltaRetraso != null -> uiState.faltaRetraso!!
                         uiState.pasoActual == PASO_INTERVENIDO -> when {
                             uiState.conjuntoObligatorio && !uiState.hayConjunto -> "Marca al menos un conjunto"
-                            uiState.conjuntosSinElegir.isNotEmpty() ->
-                                "Elige cuál ${nombreDeLosEquipos(uiState.equiposDe(uiState.conjuntosSinElegir.first().id))}"
-                            uiState.medidasConError.isNotEmpty() -> "Corrige la medida en rojo"
+                            uiState.conjuntosSinElegir.isNotEmpty() -> uiState.conjuntosSinElegir.first().let { c ->
+                                if (uiState.preguntaLinea(c)) "Elige la línea" else "Elige cuál ${nombreDeLosEquipos(uiState.equiposDe(c.id))}"
+                            }
+                            uiState.otroSinDestino -> "Di de cuál es el otro elemento"
+                            uiState.medidasConError.any { uiState.elementoDe(it.first)?.pasoPropio != true } -> "Corrige la medida en rojo"
                             uiState.totalIntervenido == 0 -> "Continuar sin marcar"
                             else -> "Continuar · ${uiState.totalIntervenido} ${if (uiState.totalIntervenido == 1) "marcado" else "marcados"}"
                         }
@@ -267,6 +269,12 @@ fun CapturaScreen(
                             uiState.cambioRepuestos == true && uiState.repuestoOtroSinTexto -> "Escribe qué repuesto pusiste"
                             uiState.cambioRepuestos == true && uiState.repuestosAEnviar.isEmpty() -> "Toca la parte del repuesto"
                             uiState.horasMenoresQueAntes.isNotEmpty() || uiState.horasPorConfirmar.isNotEmpty() -> "Revisa las horas"
+                            else -> "Continuar"
+                        }
+                        uiState.pasoActual == PASO_RESULTADO && uiState.faltaEstado -> "Di cómo quedó cada elemento"
+                        uiState.pasoActual == PASO_PROPIO -> when {
+                            uiState.faltaPasoPropio -> "Responde Sí o No"
+                            uiState.medidasConError.isNotEmpty() -> "Corrige la medida en rojo"
                             else -> "Continuar"
                         }
                         uiState.currentStep < uiState.nSteps -> "Continuar"
@@ -335,6 +343,7 @@ fun CapturaScreen(
                 PASO_CONTEXTO -> PasoContexto(uiState, viewModel)
                 PASO_ACTIVIDAD -> PasoActividad(uiState, viewModel)
                 PASO_INTERVENIDO -> PasoIntervenido(uiState, viewModel)
+                PASO_PROPIO -> PasoPropio(uiState, viewModel)
                 PASO_REPUESTOS -> PasoRepuestos(uiState, viewModel)
                 PASO_RESULTADO -> PasoResultado(uiState, viewModel)
                 else -> PasoEvidencia(

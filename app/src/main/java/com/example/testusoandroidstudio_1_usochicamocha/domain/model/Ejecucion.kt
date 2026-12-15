@@ -60,7 +60,9 @@ data class Ejecucion(
     val errorServidor: String? = null,
     /** Cita vencida: motivo del catálogo, o null con el texto de «Otro motivo» en [motivoRetrasoDetalle]. */
     val motivoRetrasoId: Long? = null,
-    val motivoRetrasoDetalle: String? = null
+    val motivoRetrasoDetalle: String? = null,
+    /** «¿Otro componente crítico?» escrito (backend V61); null = nada. */
+    val criticoOtro: String? = null
 )
 
 fun Ejecucion.toEntity(): EjecucionEntity {
@@ -97,6 +99,7 @@ fun Ejecucion.toEntity(): EjecucionEntity {
         repuestosJson = repuestosAJson(repuestos),
         lecturasHorasJson = lecturasAJson(lecturasHoras),
         motivoRetrasoId = motivoRetrasoId,
-        motivoRetrasoDetalle = motivoRetrasoDetalle
+        motivoRetrasoDetalle = motivoRetrasoDetalle,
+        criticoOtro = criticoOtro
     )
 }

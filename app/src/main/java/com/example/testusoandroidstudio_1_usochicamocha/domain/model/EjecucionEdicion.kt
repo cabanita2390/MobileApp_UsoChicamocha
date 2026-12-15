@@ -26,5 +26,7 @@ data class EjecucionEdicion(
     val lecturasHoras: List<LecturaHoras>? = null,
     /** Motivo del retraso. Ambos null = no cambia; id = ese motivo; id null + texto = «Otro motivo». */
     val motivoRetrasoId: Long? = null,
-    val motivoRetrasoDetalle: String? = null
+    val motivoRetrasoDetalle: String? = null,
+    /** «¿Otro componente crítico?» (V61): null = no cambia; "" = se quita. */
+    val criticoOtro: String? = null
 )

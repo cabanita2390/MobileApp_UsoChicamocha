@@ -20,16 +20,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.TITULO_CUANDO_SE_PUEDA
 import java.time.LocalDate
 import java.time.YearMonth
 import javax.inject.Inject
 
 enum class FiltroPendientes { POR_HACER, VENCIDAS, REALIZADAS }
 
-data class MesGrupo(val anio: Int, val mes: Int, val citas: List<CitaUi>) {
+/** Un mes de la lista; [mes] null = las citas sin mes del año (backend V62), al final. */
+data class MesGrupo(val anio: Int, val mes: Int?, val citas: List<CitaUi>) {
     val label: String
         get() {
             val hoy = LocalDate.now()
+            if (mes == null) return TITULO_CUANDO_SE_PUEDA.uppercase()
             val sufijo = when {
                 anio == hoy.year && mes == hoy.monthValue -> "MES EN CURSO"
                 YearMonth.of(anio, mes) > YearMonth.from(hoy) -> "MES PRÓXIMO"
@@ -142,8 +145,9 @@ class PendientesViewModel @Inject constructor(
         val hoy = LocalDate.now()
         val conEstado = citas.map { it to estadoDeCita(it, hoy) }
         val filtradas = when (filtro) {
+            // Las sin mes también están por hacer, en su propia sección al final.
             FiltroPendientes.POR_HACER -> conEstado.filter {
-                it.second == EstadoCita.VENCIDA || it.second == EstadoCita.PENDIENTE
+                it.second == EstadoCita.VENCIDA || it.second == EstadoCita.PENDIENTE || it.second == EstadoCita.CUANDO_SE_PUEDA
             }
             FiltroPendientes.VENCIDAS -> conEstado.filter { it.second == EstadoCita.VENCIDA }
             FiltroPendientes.REALIZADAS -> conEstado.filter { it.second == EstadoCita.EJECUTADA }
@@ -151,7 +155,9 @@ class PendientesViewModel @Inject constructor(
         return filtradas
             .groupBy { it.first.anio to it.first.mes }
             .entries
-            .sortedWith(compareByDescending<Map.Entry<Pair<Int, Int>, List<Pair<CitaProgramada, EstadoCita>>>> { it.key.first }
+            // Las sin mes van al final, después de los meses (más reciente primero).
+            .sortedWith(compareBy<Map.Entry<Pair<Int, Int?>, List<Pair<CitaProgramada, EstadoCita>>>> { it.key.second == null }
+                .thenByDescending { it.key.first }
                 .thenByDescending { it.key.second })
             .map { (ym, lista) ->
                 MesGrupo(

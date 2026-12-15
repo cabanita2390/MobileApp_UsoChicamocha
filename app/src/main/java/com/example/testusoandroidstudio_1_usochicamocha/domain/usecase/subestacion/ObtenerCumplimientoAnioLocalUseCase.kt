@@ -26,7 +26,8 @@ class ObtenerCumplimientoAnioLocalUseCase @Inject constructor(
         val delAnio = repository.getCumplimientoLocalDelAnioFlow(anio)
         if (!VentanaVencidas.incluyeAnioAnterior(hoy())) return delAnio
         return combine(repository.getCumplimientoLocalDelAnioFlow(anio - 1), delAnio) { anterior, actual ->
-            anterior.filter { !it.cumple } + actual
+            // Las sin mes son del año en curso: las del año anterior ya no se pueden hacer.
+            anterior.filter { !it.cumple && it.mes != null } + actual
         }
     }
 }

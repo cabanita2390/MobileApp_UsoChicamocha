@@ -173,12 +173,18 @@ private fun TarjetaParte(uiState: CapturaUiState, viewModel: CapturaViewModel, p
             Column(Modifier.fillMaxWidth().padding(14.dp, 0.dp, 14.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("¿Qué repuesto pusiste?", color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text("Puedes marcar varios; cada uno lleva su cantidad.", color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                // Las referencias vienen de una lista compartida: así se entiende por qué otro elemento tiene los mismos.
+                parte.listaNombre?.takeIf { parte.repuestos.isNotEmpty() }?.let {
+                    Text("Referencias de la lista «$it»", color = SubestacionColors.Purple, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
                 // Primero «Se cambió completo», después los del catálogo y al final «Otro».
                 OpcionMarcable("Se cambió completo (${parte.elementoNombre})", marcada(CLAVE_COMPLETO), punteada = false, parte, uiState, viewModel) {
                     viewModel.onElementoCompleto(marca)
                 }
                 parte.repuestos.forEach { r ->
-                    OpcionMarcable(r.nombre, marcada("r${r.id}"), punteada = false, parte, uiState, viewModel) { viewModel.onRepuestoElegido(marca, r.id) }
+                    OpcionMarcable(textoRepuestoCatalogo(r), marcada("r${r.id}"), punteada = false, parte, uiState, viewModel) {
+                        viewModel.onRepuestoElegido(marca, r.id)
+                    }
                 }
                 // Un «Por revisar» de la visita que ya no está entre los botones (al editar) también se ve y se puede quitar.
                 opciones.filter { o -> o.repuestoId != null && parte.repuestos.none { it.id == o.repuestoId } }.forEach { o ->
@@ -191,6 +197,10 @@ private fun TarjetaParte(uiState: CapturaUiState, viewModel: CapturaViewModel, p
         }
     }
 }
+
+/** El nombre de un repuesto en su botón; uno que aún no revisa el administrador lo dice (D19). */
+internal fun textoRepuestoCatalogo(r: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo): String =
+    if (r.provisional) "${r.nombre} · Por revisar" else r.nombre
 
 /**
  * Una opción del paso «Repuestos» como casilla: se pueden marcar varias. Marcada, debajo lleva lo suyo:
@@ -241,6 +251,23 @@ private fun OpcionMarcable(
             Column(Modifier.fillMaxWidth().padding(12.dp, 0.dp, 12.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (eleccion.esOtro) {
                     CampoOtro("¿Qué repuesto?", eleccion.otro.orEmpty(), "Ej. Terminal de ojo 2/0", { viewModel.onRepuestoOtroTexto(marca, it) })
+                    // Lo escrito aquí en visitas que aún no se envían: el servidor todavía no lo tiene como «Por revisar».
+                    val enCola = sugerenciasRepuestoOtro(uiState.repuestosOtroEnCola, parte, eleccion.otro.orEmpty())
+                    if (enCola.isNotEmpty()) {
+                        Text("ESCRITO EN ESTE TELÉFONO, SIN ENVIAR", color = SubestacionColors.TextQuaternary, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp, letterSpacing = 0.5.sp)
+                        enCola.forEach { texto ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White)
+                                    .border(1.5.dp, SubestacionColors.PurpleBorderLight, RoundedCornerShape(12.dp))
+                                    .clickable { viewModel.onRepuestoOtroTexto(marca, texto) }.padding(12.dp, 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("+", color = SubestacionColors.Purple, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                Spacer(Modifier.width(10.dp))
+                                Text(texto, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                            }
+                        }
+                    }
                 }
                 Text("¿Cuántos?", color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -252,7 +279,7 @@ private fun OpcionMarcable(
                     )
                     BotonCantidad("+", habilitado = eleccion.cantidad < CANTIDAD_MAXIMA) { viewModel.onCantidadRepuesto(marca, eleccion.clave, 1) }
                 }
-                val horas = marca.equipoId?.let { uiState.horasEscritas[it]?.toIntOrNull() }
+                val horas = uiState.horasDe(marca)
                 Text(
                     textoProximoCambio(eleccion, repuesto, uiState.fecha, horas),
                     color = SubestacionColors.Purple, fontWeight = FontWeight.Bold, fontSize = 13.sp
@@ -271,6 +298,13 @@ private fun CampoHoras(uiState: CapturaUiState, viewModel: CapturaViewModel, equ
     val noSeAcepta = equipo in uiState.horasMenoresQueAntes
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Horas de ${equipo.nombre}", color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        // D25: la bomba de la línea usa las horas de su motor; se pregunta una vez.
+        uiState.compartenHoras(equipo).takeIf { it.isNotEmpty() }?.let { otros ->
+            Text(
+                "También son las de ${otros.joinToString(" y ") { it.nombre }}",
+                color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp
+            )
+        }
         OutlinedTextField(
             value = texto,
             onValueChange = { viewModel.onHorasChange(equipo.id, it) },

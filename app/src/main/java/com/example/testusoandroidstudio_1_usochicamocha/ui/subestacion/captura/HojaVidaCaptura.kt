@@ -23,8 +23,16 @@ data class GrupoElementos(
     val equipoId: Long?,
     val titulo: String,
     /** El equipo se eligió en «¿Cuál?» (su título siempre se muestra). */
-    val elegido: Boolean = false
-)
+    val elegido: Boolean = false,
+    /** Conjunto por par (backend V61): la línea del grupo; lo marcado en él va con ella y el servidor lo reparte. */
+    val subsistemaId: Long? = null
+) {
+    /** La llave de un elemento de este grupo. */
+    fun marca(elementoId: Long): MarcaElemento = MarcaElemento(conjunto.id, elementoId, equipoId, subsistemaId)
+
+    /** Lo que distingue a un grupo de otro (y a qué grupo pertenece una marca). */
+    val llave: Triple<Long, Long?, Long?> get() = Triple(conjunto.id, equipoId, subsistemaId)
+}
 
 /**
  * Una opción marcada en una parte del paso «Repuestos». Es una de tres: [repuestoId] (botón del
@@ -66,11 +74,26 @@ data class ParteMarcada(
     val grupo: GrupoElementos,
     val elementoNombre: String,
     val repuestos: List<RepuestoCatalogo>,
-    val completo: RepuestoCatalogo = RepuestoCatalogo(0, elementoNombre)
+    val completo: RepuestoCatalogo = RepuestoCatalogo(0, elementoNombre),
+    /** Lista compartida de donde salen sus repuestos («Rodamientos de bombas», backend V61); null = los suyos. */
+    val listaNombre: String? = null
 ) {
     /** Lo elegido como repuesto del catálogo (unidad y vida útil): el botón, o el elemento si fue «completo». */
     fun repuestoDe(eleccion: EleccionRepuesto): RepuestoCatalogo? =
         eleccion.repuestoId?.let { id -> repuestos.firstOrNull { it.id == id } } ?: completo.takeIf { eleccion.completo }
+}
+
+/**
+ * Lo escrito con «Otro» en esta misma parte en visitas que siguen en cola (hasta 5): los que contienen lo que se
+ * va escribiendo, sin el que ya quedó escrito igual ni los que ya son botones del catálogo.
+ */
+internal fun sugerenciasRepuestoOtro(enCola: Map<String, List<String>>, parte: ParteMarcada, escrito: String): List<String> {
+    val e = sinTildes(escrito)
+    val botones = parte.repuestos.map { sinTildes(it.nombre) }.toSet()
+    return enCola[com.example.testusoandroidstudio_1_usochicamocha.domain.repository.claveParteRepuesto(parte.marca.conjuntoId, parte.marca.elementoId)]
+        .orEmpty()
+        .filter { val t = sinTildes(it); t != e && t !in botones && (e.isEmpty() || t.contains(e)) }
+        .take(5)
 }
 
 /** Cuántos repuestos caben como máximo en «¿Cuántos?». */

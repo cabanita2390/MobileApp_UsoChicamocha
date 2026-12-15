@@ -35,5 +35,7 @@ data class EjecucionEditRequestDto(
      * id null + "" = se quita.
      */
     @SerializedName("motivoRetrasoId") val motivoRetrasoId: Long? = null,
-    @SerializedName("motivoRetrasoDetalle") val motivoRetrasoDetalle: String? = null
+    @SerializedName("motivoRetrasoDetalle") val motivoRetrasoDetalle: String? = null,
+    /** «¿Otro componente crítico?» (backend V61): null = no cambia; "" = se quita. */
+    @SerializedName("criticoOtro") val criticoOtro: String? = null
 )
