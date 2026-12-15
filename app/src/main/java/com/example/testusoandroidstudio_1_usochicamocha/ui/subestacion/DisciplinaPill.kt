@@ -2,17 +2,14 @@ package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion
 
 import androidx.compose.runtime.Composable
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.EstadoPill
-import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionColors
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.coloresDisciplina
 
 /**
- * Píldora con la disciplina de una cita. Con dos disciplinas registrables (Civil y Eléctrico) se
- * muestra en todas las citas para distinguirlas; Eléctrico va en ámbar.
+ * Píldora con la disciplina de una cita, para distinguirlas cuando se ven varias. El color sale de su
+ * lugar en la lista del backend (ver [coloresDisciplina]), no de su código.
  */
 @Composable
 fun DisciplinaPill(codigo: String) {
-    if (codigo == "ELECTRICO") {
-        EstadoPill(nombreDisciplina(codigo), SubestacionColors.AmberBg, SubestacionColors.Amber)
-    } else {
-        EstadoPill(nombreDisciplina(codigo), SubestacionColors.ChipBg, SubestacionColors.TextTertiary)
-    }
+    val c = coloresDisciplina(codigo)
+    EstadoPill(nombreDisciplina(codigo), c.fondo, c.texto)
 }

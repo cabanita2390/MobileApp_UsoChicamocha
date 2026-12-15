@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -49,13 +50,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.ColoresDisciplina
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionColors
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.coloresDisciplina
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionShapes
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionType
 import java.text.Normalizer
 
-/** Fondo ámbar del ícono de cada conjunto (identidad de Eléctrico). */
-private val AmbarSuave = Color(0xFFFDF3D8)
 
 /**
  * Ícono de un conjunto: el código que se eligió en Configuración (web), con los mismos dibujos de
@@ -77,7 +78,7 @@ private fun iconoConjunto(conjunto: ItemIntervenido): ImageVector = when (conjun
     else -> iconoPorNombre(conjunto.nombre)
 }
 
-private fun iconoPorNombre(nombre: String): ImageVector = when (sinTildes(nombre)) {
+private fun iconoPorNombre(nombre: String): ImageVector = when (val n = sinTildes(nombre)) {
     "subestacion" -> Icons.Filled.ElectricalServices
     "gabinetes de control" -> Icons.Filled.Dns
     "red de media tension" -> Icons.Filled.Cable
@@ -86,7 +87,13 @@ private fun iconoPorNombre(nombre: String): ImageVector = when (sinTildes(nombre
     "motores" -> Icons.Filled.Settings
     "transformador" -> Icons.Filled.ElectricBolt
     "postes" -> Icons.Filled.CellTower
-    else -> Icons.Filled.Power
+    // Sin código de ícono en el backend todavía (Electromecánico): por lo que dice el nombre.
+    else -> when {
+        "bomba" in n -> Icons.Filled.WaterDrop
+        "valvula" in n -> Icons.Filled.Tune
+        "motor" in n -> Icons.Filled.Settings
+        else -> Icons.Filled.Power
+    }
 }
 
 internal fun sinTildes(texto: String): String =
@@ -131,7 +138,7 @@ internal fun PasoIntervenido(uiState: CapturaUiState, viewModel: CapturaViewMode
                     fila.forEach { (nombre, icono, id) ->
                         val esOtro = id == -1L
                         val on = if (esOtro) uiState.conjuntoOtroActivo else id in uiState.conjuntosSeleccionados
-                        MosaicoConjunto(nombre, icono, on, esOtro, Modifier.weight(1f)) {
+                        MosaicoConjunto(nombre, icono, on, esOtro, coloresDisciplina(uiState.disciplinaSeleccionada), Modifier.weight(1f)) {
                             if (esOtro) viewModel.onConjuntoOtroToggle() else viewModel.onConjuntoToggle(id)
                         }
                     }
@@ -316,16 +323,17 @@ private fun ChipEquipo(nombre: String, subsistema: String?, seleccionado: Boolea
 
 @Composable
 internal fun TituloConjunto(conjunto: ItemIntervenido, titulo: String = conjunto.nombre) {
+    val colores = coloresDisciplina(conjunto.disciplina)
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
-            Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(AmbarSuave),
+            Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(colores.suave),
             contentAlignment = Alignment.Center
         ) {
-            Icon(iconoConjunto(conjunto), contentDescription = null, tint = SubestacionColors.Amber, modifier = Modifier.size(16.dp))
+            Icon(iconoConjunto(conjunto), contentDescription = null, tint = colores.texto, modifier = Modifier.size(16.dp))
         }
         Text(
             titulo.uppercase(), color = SubestacionColors.TextSecondary, fontWeight = FontWeight.ExtraBold,
@@ -397,6 +405,7 @@ private fun MosaicoConjunto(
     icono: ImageVector,
     seleccionado: Boolean,
     esOtro: Boolean,
+    colores: ColoresDisciplina,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -428,7 +437,7 @@ private fun MosaicoConjunto(
                         when {
                             seleccionado -> Color.White.copy(alpha = 0.16f)
                             esOtro -> SubestacionColors.PurpleSurface
-                            else -> AmbarSuave
+                            else -> colores.suave
                         }
                     ),
                 contentAlignment = Alignment.Center
@@ -438,7 +447,7 @@ private fun MosaicoConjunto(
                     tint = when {
                         seleccionado -> Color.White
                         esOtro -> SubestacionColors.Purple
-                        else -> SubestacionColors.Amber
+                        else -> colores.texto
                     }
                 )
             }

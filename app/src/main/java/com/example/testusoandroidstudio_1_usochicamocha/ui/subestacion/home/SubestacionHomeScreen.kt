@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudSync
@@ -248,13 +247,6 @@ private fun SubestacionHeroCard(
                                 .padding(horizontal = 13.dp, vertical = 11.dp)
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                if (disciplina == "ELECTRICO") {
-                                    Icon(
-                                        androidx.compose.material.icons.Icons.Filled.Bolt, contentDescription = null,
-                                        tint = Color.White, modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                }
                                 Text(
                                     com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDisciplina(disciplina),
                                     color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp,
