@@ -68,5 +68,10 @@ class ProblemaOrdenTest {
             listOf("Tablero › Breaker: Caliente"),
             dondeProblemaDeCache(dondeProblemaACache(nuevo.dondeProblema)).map { it.linea() }
         )
+        // Los ids viajan a la caché: con ellos la corrección de la orden empieza con eso marcado.
+        val leido = dondeProblemaDeCache(dondeProblemaACache(nuevo.dondeProblema)).single()
+        assertEquals(31L, leido.elementoId)
+        assertEquals(8L, leido.conjuntoId)
+        assertEquals(null, leido.equipoId)
     }
 }

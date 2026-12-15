@@ -11,12 +11,18 @@ data class OrdenAsignadaDto(
     @SerializedName("dondeProblema") val dondeProblema: List<DondeProblemaDto>? = null
 )
 
-/** Espejo parcial de ElementoMarcadoResponse: solo lo que se muestra en «Dónde está el problema». */
+/**
+ * Espejo parcial de ElementoMarcadoResponse: lo que se muestra en «Dónde está el problema» y los ids con los que
+ * la captura de la orden deja eso ya marcado (null con una caché de antes: entonces no se marca nada).
+ */
 data class DondeProblemaDto(
     @SerializedName("nombre") val nombre: String?,
     @SerializedName("conjuntoNombre") val conjuntoNombre: String?,
     @SerializedName("equipoNombre") val equipoNombre: String?,
-    @SerializedName("hallazgoDetalle") val hallazgoDetalle: String?
+    @SerializedName("hallazgoDetalle") val hallazgoDetalle: String?,
+    @SerializedName("id") val id: Long? = null,
+    @SerializedName("conjuntoId") val conjuntoId: Long? = null,
+    @SerializedName("equipoId") val equipoId: Long? = null
 )
 
 private val gsonDondeProblema = com.google.gson.Gson()
@@ -35,7 +41,8 @@ fun dondeProblemaDeCache(json: String): List<com.example.testusoandroidstudio_1_
             .filter { !it.nombre.isNullOrBlank() }
             .map {
                 com.example.testusoandroidstudio_1_usochicamocha.domain.model.ProblemaOrden(
-                    conjunto = it.conjuntoNombre, equipo = it.equipoNombre, elemento = it.nombre!!, detalle = it.hallazgoDetalle
+                    conjunto = it.conjuntoNombre, equipo = it.equipoNombre, elemento = it.nombre!!, detalle = it.hallazgoDetalle,
+                    elementoId = it.id, conjuntoId = it.conjuntoId, equipoId = it.equipoId
                 )
             }
     }.getOrDefault(emptyList())

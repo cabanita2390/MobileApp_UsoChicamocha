@@ -481,8 +481,7 @@ data class CapturaUiState(
     val criticosEfectivos: Set<MarcaElemento>
         get() {
             if (!conCriticos || !componenteCritico) return emptySet()
-            val validas = marcasValidas
-            return if (validas.size == 1) validas.toSet() else criticos.filter { it in validas }.toSet()
+            return elegidosEntreLoMarcado(marcasValidas, criticos)
         }
 
     /** El crítico escrito que se envía: solo con Sí. */
@@ -529,9 +528,12 @@ data class CapturaUiState(
     val problemasEfectivos: Set<MarcaElemento>
         get() {
             if (!conProblema || !conIntervenido) return emptySet()
-            val validas = marcasValidas
-            return if (validas.size == 1) validas.toSet() else problemas.filter { it in validas }.toSet()
+            return elegidosEntreLoMarcado(marcasValidas, problemas)
         }
+
+    /** «¿Qué le encontraste?» es obligatorio en cada elemento con problema (el servidor lo sigue aceptando vacío). */
+    val faltaQueEncontro: Boolean
+        get() = problemasEfectivos.any { detallesProblema[it].isNullOrBlank() }
 
     /** Con hallazgo y varios elementos marcados, falta señalar al menos uno. */
     val faltaDondeProblema: Boolean
@@ -678,15 +680,11 @@ data class CapturaUiState(
 
     /**
      * Top 5: las observaciones más usadas de verdad (las calcula el backend con los registros de la
-     * disciplina); sin historial todavía (primera instalación sin red, tipo nuevo) se usa la lista fija
-     * de la disciplina. Una disciplina sin lista fija no recibe las de otra: solo las del servidor.
+     * disciplina y quedan en el teléfono para trabajar sin señal). Sin historial todavía, ninguna:
+     * no hay frases escritas en la app para una disciplina.
      */
     val observacionesRapidas: List<String>
-        get() {
-            obsHistorial?.takeIf { it.isNotEmpty() }?.let { return it.take(5) }
-            val fijas = OBS_FIJAS_POR_DISCIPLINA[disciplinaSeleccionada] ?: return emptyList()
-            return (fijas[tipoActividad] ?: OBS_BY_TIPO_DEFAULT).take(5)
-        }
+        get() = obsHistorial.orEmpty().take(5)
 
     val observacionesRapidasTitulo: String
         get() = if (!observacionesDeHistorial) "SUGERENCIAS" else when (tipoActividad) {
@@ -741,57 +739,6 @@ internal fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.Eleme
     MarcaElemento(conjuntoId, elementoId, equipoId, subsistemaId)
 const val PASO_RESULTADO = "RESULTADO"
 const val PASO_EVIDENCIA = "EVIDENCIA"
-
-/** Respaldo de Eléctrico mientras no haya historial en el teléfono. */
-private val OBS_ELECTRICO_BY_TIPO = mapOf(
-    "MANTENIMIENTO" to listOf(
-        "Se realiza limpieza de gabinetes y ajuste de contactos",
-        "Se ajustan bornes y conexiones del tablero",
-        "Se verifica el sistema de puesta a tierra",
-        "Se revisa el nivel de aceite del transformador",
-        "Se cambia breaker en mal estado"
-    ),
-    "INSPECCION" to listOf(
-        "Se inspecciona y no se evidencian novedades",
-        "Tablero y protecciones en buen estado",
-        "Se evidencia recalentamiento en bornes",
-        "Iluminación con luminarias fuera de servicio",
-        "Variador con alarma, requiere revisión"
-    )
-)
-
-private val OBS_BY_TIPO_DEFAULT = listOf(
-    "Atención de emergencia por temporada de lluvias",
-    "Se requiere material adicional para terminar",
-    "Se reporta hallazgo a supervisión",
-    "Trabajo suspendido por condiciones de seguridad"
-)
-
-private val OBS_BY_TIPO = mapOf(
-    "MANTENIMIENTO" to listOf(
-        "Se realiza limpieza de pozo de succión",
-        "Se realiza mantenimiento de compuerta",
-        "Se realiza corte y retiro de malezas",
-        "Se aplica pintura anticorrosiva en estructura",
-        "Se realiza muro para elevar cerramiento",
-        "Se resanan fisuras en placa de concreto"
-    ),
-    "INSPECCION" to listOf(
-        "Se inspecciona y no se evidencian novedades",
-        "Se evidencia acumulación de sedimentos en pozo",
-        "Se evidencia fisura en placa de concreto",
-        "Cerramiento y vías internas en buen estado",
-        "Cubierta con láminas sueltas",
-        "Maleza alta en perímetro, requiere corte"
-    ),
-    "DEFAULT" to OBS_BY_TIPO_DEFAULT
-)
-
-/** Respaldo fijo por código de disciplina; las que no estén aquí solo usan las frecuentes del servidor. */
-private val OBS_FIJAS_POR_DISCIPLINA = mapOf(
-    "CIVIL" to OBS_BY_TIPO,
-    "ELECTRICO" to OBS_ELECTRICO_BY_TIPO
-)
 
 /** min(4, ceil(díaDelMes / 7)) — misma fórmula que usa el diseño ya validado con el backend. */
 private fun semanaDeDia(dia: Int): Int = min(4, ceil(dia / 7.0).toInt())
@@ -866,8 +813,8 @@ class CapturaViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            tokenManager.getUsername().collect { username ->
-                _uiState.update { it.copy(responsableNombre = username ?: "") }
+            tokenManager.getNombreVisible().collect { nombre ->
+                _uiState.update { it.copy(responsableNombre = nombre ?: "") }
             }
         }
         viewModelScope.launch {
@@ -1014,8 +961,19 @@ class CapturaViewModel @Inject constructor(
                 return@launch
             }
             if (orden == null) return@launch
+            // Lo que se corrige es lo que la visita de origen señaló como problema: queda ya marcado (conjunto,
+            // equipo y elemento); el operario puede quitarlo o marcar más.
+            val conjuntosCatalogo = obtenerItemsIntervenidosUseCase().first()
+            val equiposCatalogo = obtenerEquiposUseCase().first()
+            val marcas = marcasDelProblema(orden.dondeProblema, conjuntosCatalogo, equiposCatalogo)
             _uiState.update {
                 it.copy(
+                    conjuntosSeleccionados = marcas.map { m -> m.conjuntoId }.toSet(),
+                    elementosMarcados = marcas.toSet(),
+                    equiposElegidos = marcas.filter { m -> m.equipoId != null }
+                        .groupBy({ m -> m.conjuntoId }, { m -> m.equipoId!! }).mapValues { e -> e.value.toSet() },
+                    lineasElegidas = marcas.filter { m -> m.subsistemaId != null }
+                        .groupBy({ m -> m.conjuntoId }, { m -> m.subsistemaId!! }).mapValues { e -> e.value.toSet() },
                     ordenId = orden.id,
                     orden = orden,
                     programacionId = null,
@@ -1767,7 +1725,7 @@ class CapturaViewModel @Inject constructor(
 
     /** «¿Dónde está el problema?»: marca o quita un elemento de lo marcado. */
     fun onProblemaToggle(marca: MarcaElemento) {
-        _uiState.update { s -> s.copy(problemas = if (marca in s.problemas) s.problemas - marca else s.problemas + marca) }
+        _uiState.update { s -> s.copy(problemas = s.problemas.alternar(marca)) }
     }
 
     /** «¿Se intervino algún componente crítico?» (Sí / No). */
@@ -1781,10 +1739,10 @@ class CapturaViewModel @Inject constructor(
 
     /** Con Sí y varios elementos: marca o quita uno como crítico. */
     fun onCriticoToggle(marca: MarcaElemento) {
-        _uiState.update { s -> s.copy(criticos = if (marca in s.criticos) s.criticos - marca else s.criticos + marca) }
+        _uiState.update { s -> s.copy(criticos = s.criticos.alternar(marca)) }
     }
 
-    /** «¿Qué le encontraste?» (opcional) del elemento con problema. */
+    /** «¿Qué le encontraste?» (obligatorio) del elemento con problema. */
     fun onProblemaDetalle(marca: MarcaElemento, texto: String) {
         _uiState.update { s -> s.copy(detallesProblema = s.detallesProblema + (marca to texto.take(LARGO_MAXIMO_TEXTO))) }
     }
@@ -1844,7 +1802,7 @@ class CapturaViewModel @Inject constructor(
             PASO_REPUESTOS -> s.cambioRepuestos != null &&
                 (s.cambioRepuestos == false || (s.repuestosAEnviar.isNotEmpty() && !s.repuestoOtroSinTexto)) &&
                 s.horasPorConfirmar.isEmpty() && s.horasMenoresQueAntes.isEmpty()
-            PASO_RESULTADO -> s.resultado.isNotBlank() && s.observaciones.isNotBlank() && !s.faltaDondeProblema && !s.faltaCritico &&
+            PASO_RESULTADO -> s.resultado.isNotBlank() && s.observaciones.isNotBlank() && !s.faltaDondeProblema && !s.faltaQueEncontro && !s.faltaCritico &&
                 !s.faltaEstado
             PASO_EVIDENCIA -> if (s.esEdicion) s.motivoEdicion.trim().length >= 15
                 else (!s.fotoObligatoria || s.fotos.isNotEmpty())

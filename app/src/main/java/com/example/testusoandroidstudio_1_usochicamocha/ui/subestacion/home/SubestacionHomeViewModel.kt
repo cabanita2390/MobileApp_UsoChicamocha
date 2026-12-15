@@ -84,8 +84,8 @@ class SubestacionHomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            tokenManager.getUsername().collect { username ->
-                _uiState.update { it.copy(responsableNombre = username ?: "") }
+            tokenManager.getNombreVisible().collect { nombre ->
+                _uiState.update { it.copy(responsableNombre = nombre ?: "") }
             }
         }
     }

@@ -138,6 +138,7 @@ class CapturaViewModelTest {
         every { obtenerEstacionesCacheUseCase() } returns flowOf(emptyList())
         every { obtenerActividadesCacheUseCase() } returns flowOf(emptyList())
         every { tokenManager.getUsername() } returns flowOf("tecnico.test")
+        every { tokenManager.getNombreVisible() } returns flowOf("tecnico.test")
         every { obtenerObservacionesFrecuentesUseCase() } returns flowOf(emptyMap())
         every { obtenerObservacionesFrecuentesUseCase.criticos() } returns flowOf(emptyMap())
         every { obtenerObservacionesFrecuentesUseCase.repuestosEnCola() } returns flowOf(emptyMap())
@@ -193,14 +194,14 @@ class CapturaViewModelTest {
     }
 
     @Test
-    fun `sugerencias - sin historial usa la lista fija (max 5) y no dice MAS USADAS`() = runTest {
+    fun `sugerencias - sin historial no hay frases escritas en la app`() = runTest {
         createViewModel()
         advanceUntilIdle()
         viewModel.onTipoActividadChange("INSPECCION")
 
         val s = viewModel.uiState.value
-        assertEquals(5, s.observacionesRapidas.size)
-        assertEquals("SUGERENCIAS", s.observacionesRapidasTitulo)
+        assertEquals(emptyList<String>(), s.observacionesRapidas)
+        assertEquals(false, s.observacionesDeHistorial)
     }
 
     @After
@@ -1588,6 +1589,27 @@ class CapturaViewModelTest {
     }
 
     @Test
+    fun `la correccion de una orden empieza con el problema ya marcado`() = runTest {
+        // Prueba de punta a punta 15/12/2026: la orden decía «Motores › Motor 3 › Borneras» y había que marcarlo de nuevo.
+        conHojaDeVida()
+        coEvery { obtenerOrdenAsignadaUseCase(7L) } returns orden.copy(
+            disciplina = "ELECTRICO",
+            dondeProblema = listOf(com.example.testusoandroidstudio_1_usochicamocha.domain.model.ProblemaOrden(
+                "Motores", "Motor eléctrico 3", "Borneras de potencia", "Borne caliente",
+                elementoId = 311L, conjuntoId = motores.id, equipoId = motor3.id))
+        )
+        createViewModel()
+        viewModel.cargarDesdeOrden(7L)
+        advanceUntilIdle()
+
+        val s = viewModel.uiState.value
+        assertEquals(setOf(motores.id), s.conjuntosSeleccionados)
+        assertEquals(mapOf(motores.id to setOf(motor3.id)), s.equiposElegidos)
+        assertEquals(listOf(MarcaElemento(motores.id, 311L, motor3.id)), s.marcasValidas)
+        assertTrue("con eso marcado ya puede seguir", s.conjuntosSinElegir.isEmpty())
+    }
+
+    @Test
     fun `con varios motores pregunta cual y no deja seguir sin elegir`() = runTest {
         conHojaDeVida()
         createViewModel()
@@ -1736,7 +1758,12 @@ class CapturaViewModelTest {
         assertFalse("Con dos elementos hay que señalar dónde", viewModel.esPasoValido(viewModel.uiState.value.pasos.indexOf(PASO_RESULTADO) + 1))
 
         viewModel.onProblemaToggle(problema)
+        assertTrue("«¿Qué le encontraste?» es obligatorio", viewModel.uiState.value.faltaQueEncontro)
+        assertFalse(viewModel.esPasoValido(viewModel.uiState.value.pasos.indexOf(PASO_RESULTADO) + 1))
+        viewModel.onProblemaDetalle(problema, "   ")
+        assertTrue("Solo espacios no cuenta", viewModel.uiState.value.faltaQueEncontro)
         viewModel.onProblemaDetalle(problema, "  Borne T2 recalentado ")
+        assertFalse(viewModel.uiState.value.faltaQueEncontro)
         assertTrue(viewModel.esPasoValido(viewModel.uiState.value.pasos.indexOf(PASO_RESULTADO) + 1))
         val enviados = viewModel.uiState.value.elementosAEnviar
         assertEquals(listOf(false, true), enviados.map { it.conHallazgo })
@@ -1767,6 +1794,9 @@ class CapturaViewModelTest {
         viewModel.onResultadoChange("REQUIERE_INTERVENCION")
         assertFalse(viewModel.uiState.value.faltaDondeProblema)
         assertTrue(viewModel.uiState.value.elementosAEnviar.single().conHallazgo)
+        assertTrue("Igual hay que decir qué le encontró", viewModel.uiState.value.faltaQueEncontro)
+        viewModel.onResultadoChange("CONFORME")
+        assertFalse("Conforme no lo pide", viewModel.uiState.value.faltaQueEncontro)
     }
 
     @Test
@@ -1810,12 +1840,12 @@ class CapturaViewModelTest {
         assertEquals(1, enviados.single { it.repuestoOtro == "Bornera auxiliar" }.cantidad)
         assertTrue("Las tres en la misma parte y equipo", enviados.all { it.elementoId == 311L && it.equipoId == motor3.id })
         assertEquals(
-            "Se cambió completo · 3 unidades · Terminal de ojo 4/0 · 2 unidades · Bornera auxiliar · 1 unidad",
+            "Cambio total · 3 unidades · Terminal de ojo 4/0 · 2 unidades · Bornera auxiliar · 1 unidad",
             resumenParte(viewModel.uiState.value.partesMarcadas.single(), viewModel.uiState.value.repuestosElegidos[parte].orEmpty())
         )
         // En el resumen, «completo» no repite el nombre del elemento («Borneras de potencia: Borneras de potencia»).
         val enResumen = resumenPorEquipo(viewModel.uiState.value).single().lineas.single().repuestos
-        assertTrue(enResumen.first(), enResumen.first().startsWith("Se cambió completo · 3 unidades"))
+        assertTrue(enResumen.first(), enResumen.first().startsWith("Cambio total · 3 unidades"))
         assertTrue(enResumen.none { it.startsWith("Borneras de potencia") })
 
         // Tocar otra vez el terminal lo quita; las otras dos quedan con su cantidad.
@@ -2267,6 +2297,7 @@ class CapturaViewModelTest {
         viewModel.onResultadoChange("CON_HALLAZGOS")
         viewModel.onObservacionesChange("Rodamiento con ruido")
         viewModel.onProblemaToggle(rodamientos3)
+        viewModel.onProblemaDetalle(rodamientos3, "Ruido en el rodamiento")
         viewModel.onComponenteCritico(true)
         assertTrue(viewModel.uiState.value.faltaCritico)
         assertFalse(viewModel.esPasoValido(pasoResultado))
@@ -2605,20 +2636,16 @@ class CapturaViewModelTest {
         io.mockk.coVerify { borradoresCaptura.borrar("orden_7") }
     }
 
-    // ---- Sugerencias fijas por disciplina ----
+    // ---- Sugerencias por disciplina (solo del servidor) ----
 
     @Test
-    fun `sugerencias fijas - Civil y Electrico tienen las suyas, otra disciplina solo las del servidor`() {
-        val civil = CapturaUiState(disciplinaSeleccionada = "CIVIL", tipoActividad = "INSPECCION").observacionesRapidas
-        val electrico = CapturaUiState(disciplinaSeleccionada = "ELECTRICO", tipoActividad = "INSPECCION").observacionesRapidas
-        assertTrue(civil.isNotEmpty())
-        assertTrue(electrico.isNotEmpty())
-        assertTrue(civil.intersect(electrico.toSet()).size < civil.size)
-
-        assertEquals(emptyList<String>(), CapturaUiState(disciplinaSeleccionada = "OTRA", tipoActividad = "INSPECCION").observacionesRapidas)
+    fun `sugerencias - ninguna disciplina tiene frases fijas, todas salen del servidor`() {
+        for (d in listOf("CIVIL", "ELECTRICO", "ELECTROMECANICO")) {
+            assertEquals(emptyList<String>(), CapturaUiState(disciplinaSeleccionada = d, tipoActividad = "INSPECCION").observacionesRapidas)
+        }
         val conHistorial = CapturaUiState(
-            disciplinaSeleccionada = "OTRA", tipoActividad = "INSPECCION",
-            obsFrecuentes = mapOf(claveObsFrecuentes("OTRA", "INSPECCION") to listOf("Motor sin vibración"))
+            disciplinaSeleccionada = "ELECTROMECANICO", tipoActividad = "INSPECCION",
+            obsFrecuentes = mapOf(claveObsFrecuentes("ELECTROMECANICO", "INSPECCION") to listOf("Motor sin vibración"))
         )
         assertEquals(listOf("Motor sin vibración"), conHistorial.observacionesRapidas)
     }

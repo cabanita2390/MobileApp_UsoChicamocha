@@ -271,7 +271,15 @@ fun CapturaScreen(
                             uiState.horasMenoresQueAntes.isNotEmpty() || uiState.horasPorConfirmar.isNotEmpty() -> "Revisa las horas"
                             else -> "Continuar"
                         }
-                        uiState.pasoActual == PASO_RESULTADO && uiState.faltaEstado -> "Di cómo quedó cada elemento"
+                        uiState.pasoActual == PASO_RESULTADO -> when {
+                            uiState.resultado.isBlank() -> "Elige el resultado"
+                            uiState.faltaDondeProblema -> "Marca dónde está el problema"
+                            uiState.faltaQueEncontro -> "Escribe qué le encontraste"
+                            uiState.faltaCritico -> "Di cuál es el componente crítico"
+                            uiState.faltaEstado -> "Di cómo quedó cada elemento"
+                            uiState.observaciones.isBlank() -> "Escribe las observaciones"
+                            else -> "Continuar"
+                        }
                         uiState.pasoActual == PASO_PROPIO -> when {
                             uiState.faltaPasoPropio -> "Responde Sí o No"
                             uiState.medidasConError.isNotEmpty() -> "Corrige la medida en rojo"

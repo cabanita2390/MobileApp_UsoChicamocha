@@ -45,6 +45,7 @@ class AuthRepositoryImpl @Inject constructor(
                 propietarioColas.alIniciarSesion(userId.toLong())
                 loginResponse.archivosToken?.let { tokenManager.saveArchivosToken(it) }
                 tokenManager.saveUsername(username)
+                tokenManager.saveFullName(loginResponse.fullName)
                 tokenManager.saveRole(loginResponse.role ?: "OPERARIO")
 
                 // Save inspector info: "FullName (ROLE)" or username as fallback

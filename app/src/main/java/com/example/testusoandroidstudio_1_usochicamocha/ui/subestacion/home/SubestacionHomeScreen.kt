@@ -125,9 +125,7 @@ fun SubestacionHomeScreen(
             )
             SubestacionNavCard(
                 title = "Pendientes por realizar",
-                // Las sin mes (V62) se dicen aparte: no son del mes ni vencen.
-                subtitle = "${uiState.pendientesDelMes} de ${uiState.mesLabel} · ${uiState.vencidas} de meses cerrados" +
-                    if (uiState.cuandoSePuede > 0) " · ${uiState.cuandoSePuede} cuando se pueda" else "",
+                subtitle = subtituloPendientes(uiState.pendientesDelMes, uiState.mesLabel, uiState.vencidas, uiState.cuandoSePuede),
                 icon = Icons.Filled.PendingActions,
                 iconBg = SubestacionColors.RedBg,
                 iconTint = SubestacionColors.Red,
@@ -324,3 +322,13 @@ private fun SubestacionNavCard(
         Text("›", color = SubestacionColors.Purple, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
     }
 }
+
+/**
+ * «5 por hacer en diciembre · 2 atrasadas · 2 cuando se pueda». Las atrasadas (de meses ya cerrados) y las sin mes
+ * (V62, no son del mes ni vencen) solo se dicen si hay: «0 de meses cerrados» no le decía nada al operario.
+ */
+internal fun subtituloPendientes(delMes: Int, mes: String, atrasadas: Int, cuandoSePuede: Int): String = buildList {
+    add("$delMes por hacer en ${mes.lowercase()}")
+    if (atrasadas > 0) add("$atrasadas ${if (atrasadas == 1) "atrasada" else "atrasadas"}")
+    if (cuandoSePuede > 0) add("$cuandoSePuede cuando se pueda")
+}.joinToString(" · ")

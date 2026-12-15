@@ -33,7 +33,11 @@ data class ProblemaOrden(
     val conjunto: String?,
     val equipo: String?,
     val elemento: String,
-    val detalle: String?
+    val detalle: String?,
+    /** Para dejarlo marcado al registrar la corrección; null si la orden llegó sin ids. */
+    val elementoId: Long? = null,
+    val conjuntoId: Long? = null,
+    val equipoId: Long? = null
 )
 
 /**

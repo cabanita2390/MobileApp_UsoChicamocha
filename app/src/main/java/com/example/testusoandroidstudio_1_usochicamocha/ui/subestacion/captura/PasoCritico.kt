@@ -50,23 +50,15 @@ internal fun ComponenteCritico(uiState: CapturaUiState, viewModel: CapturaViewMo
                 fontWeight = FontWeight.SemiBold, fontSize = 13.sp
             )
         } else if (partes.size == 1) {
-            val p = partes.single()
-            Text(
-                "Queda en lo que marcaste: ${p.grupo.titulo} › ${p.elementoNombre}",
-                color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp
-            )
+            QuedaEnLoMarcado(partes.single())
         } else {
             Text(
                 "Marca cuál o cuáles · obligatorio",
                 color = if (uiState.faltaCritico) SubestacionColors.Red else SubestacionColors.TextTertiary,
                 fontWeight = FontWeight.SemiBold, fontSize = 13.sp
             )
-            val grupos = partes.groupBy { it.grupo }
-            grupos.forEach { (grupo, delGrupo) ->
-                if (grupos.size > 1 || grupo.elegido) TituloConjunto(grupo.conjunto, grupo.titulo)
-                delGrupo.forEach { parte ->
-                    OpcionProblema(parte.elementoNombre, parte.marca in elegidos, { viewModel.onCriticoToggle(parte.marca) })
-                }
+            PorEquipo(partes) { parte ->
+                OpcionProblema(parte.elementoNombre, parte.marca in elegidos, { viewModel.onCriticoToggle(parte.marca) })
             }
         }
         // P2: por si el crítico no está entre lo marcado (opcional si ya marcó alguno).

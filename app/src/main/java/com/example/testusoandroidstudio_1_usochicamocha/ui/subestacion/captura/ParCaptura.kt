@@ -79,3 +79,19 @@ internal fun textoDestino(destino: String?): String? = when (destino) {
     ElementoDeConjunto.BOMBA -> "de la bomba"
     else -> null
 }
+
+/**
+ * Lo que la orden trae como «dónde está el problema», ya como marcas de la captura. Solo lo que tiene ids y cuyo
+ * elemento sigue en su conjunto en el catálogo del teléfono (una caché vieja o algo desactivado no marca nada).
+ */
+internal fun marcasDelProblema(
+    problemas: List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.ProblemaOrden>,
+    conjuntos: List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido>,
+    equipos: List<EquipoCatalogo>
+): List<MarcaElemento> = problemas.mapNotNull { p ->
+    val conjuntoId = p.conjuntoId ?: return@mapNotNull null
+    val elementoId = p.elementoId ?: return@mapNotNull null
+    val conjunto = conjuntos.firstOrNull { it.id == conjuntoId } ?: return@mapNotNull null
+    if (conjunto.elementos.none { it.id == elementoId }) return@mapNotNull null
+    marcaDeVisita(conjuntoId, elementoId, p.equipoId, conjuntos, equipos)
+}.distinct()

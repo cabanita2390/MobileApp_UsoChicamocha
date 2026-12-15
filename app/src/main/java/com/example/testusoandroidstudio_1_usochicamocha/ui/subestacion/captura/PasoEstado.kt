@@ -31,12 +31,8 @@ internal fun EstadoElementos(uiState: CapturaUiState, viewModel: CapturaViewMode
             color = if (uiState.faltaEstado) SubestacionColors.Red else SubestacionColors.TextTertiary,
             fontWeight = FontWeight.SemiBold, fontSize = 13.sp
         )
-        val grupos = partes.groupBy { it.grupo }
-        grupos.forEach { (grupo, delGrupo) ->
-            if (grupos.size > 1 || grupo.elegido) TituloConjunto(grupo.conjunto, grupo.titulo)
-            delGrupo.forEach { parte ->
-                FilaEstado(parte.elementoNombre, uiState.estados[parte.marca]) { viewModel.onEstado(parte.marca, it) }
-            }
+        PorEquipo(partes) { parte ->
+            FilaEstado(parte.elementoNombre, uiState.estados[parte.marca]) { viewModel.onEstado(parte.marca, it) }
         }
         otros.forEach { c ->
             val conjunto = uiState.conjuntosMarcados.firstOrNull { it.id == c }

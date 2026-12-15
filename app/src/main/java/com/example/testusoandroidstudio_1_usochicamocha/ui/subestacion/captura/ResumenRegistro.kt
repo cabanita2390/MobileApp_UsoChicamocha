@@ -71,8 +71,8 @@ data class ResumenEquipo(
 
 /** Un repuesto en una línea: «Terminal de ojo 4/0 · 2 unidades · próximo cambio 02/06/2027». */
 internal fun textoRepuesto(r: RepuestoCambiado): String {
-    // Con «Se cambió completo» el nombre es el del elemento mismo: repetirlo («Borneras: Borneras») no dice nada.
-    val nombre = if (r.elementoCompleto) "Se cambió completo" else r.nombre
+    // Con «Cambio total» el nombre es el del elemento mismo: repetirlo («Borneras: Borneras») no dice nada.
+    val nombre = if (r.elementoCompleto) "Cambio total" else r.nombre
     val proximo = r.proximoCambioFecha?.let { " · próximo cambio ${fechaDiaMesAnio(it)}" }.orEmpty()
     return "$nombre · ${cantidadTexto(r.cantidad, r.unidad)}$proximo"
 }

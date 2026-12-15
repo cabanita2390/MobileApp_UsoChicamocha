@@ -45,7 +45,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.Sub
 internal fun resumenEleccion(parte: ParteMarcada, eleccion: EleccionRepuesto?): String? {
     if (eleccion == null || !eleccion.elegido) return null
     val nombre = when {
-        eleccion.completo -> "Se cambió completo"
+        eleccion.completo -> "Cambio total"
         eleccion.esOtro -> eleccion.otro?.trim()?.ifEmpty { "Otro: falta escribirlo" } ?: "Otro"
         else -> parte.repuestos.firstOrNull { it.id == eleccion.repuestoId }?.nombre ?: eleccion.nombreConocido ?: "Repuesto"
     }
@@ -177,8 +177,8 @@ private fun TarjetaParte(uiState: CapturaUiState, viewModel: CapturaViewModel, p
                 parte.listaNombre?.takeIf { parte.repuestos.isNotEmpty() }?.let {
                     Text("Referencias de la lista «$it»", color = SubestacionColors.Purple, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
-                // Primero «Se cambió completo», después los del catálogo y al final «Otro».
-                OpcionMarcable("Se cambió completo (${parte.elementoNombre})", marcada(CLAVE_COMPLETO), punteada = false, parte, uiState, viewModel) {
+                // Primero «Cambio total», después los del catálogo y al final «Otro».
+                OpcionMarcable("Cambio total de ${parte.elementoNombre}", marcada(CLAVE_COMPLETO), punteada = false, parte, uiState, viewModel) {
                     viewModel.onElementoCompleto(marca)
                 }
                 parte.repuestos.forEach { r ->

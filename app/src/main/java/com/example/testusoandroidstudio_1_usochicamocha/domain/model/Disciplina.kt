@@ -66,6 +66,16 @@ fun List<Disciplina>.usaEquipos(codigo: String?): Boolean = de(codigo)?.usaEquip
 /** Las que se registran desde el móvil, en el orden del backend. */
 fun List<Disciplina>.conCaptura(): List<Disciplina> = filter { it.capturaMovil }.sortedBy { it.orden }
 
+/** «Por ahora se registran Civil, Eléctrico y Electromecánico.», con lo que diga el backend; vacío si ninguna. */
+fun List<Disciplina>.textoDisponibles(): String {
+    val nombres = conCaptura().map { it.nombre }
+    return when (nombres.size) {
+        0 -> ""
+        1 -> "Por ahora se registra ${nombres.single()}."
+        else -> "Por ahora se registran ${nombres.dropLast(1).joinToString(", ")} y ${nombres.last()}."
+    }
+}
+
 /**
  * Las disciplinas vigentes en memoria. Las llena el repositorio de Subestaciones desde Room al
  * arrancar y después de cada sincronización. Las pantallas que deciden con ellas (captura habilitada,

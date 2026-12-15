@@ -32,7 +32,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.Sub
 /**
  * «¿Dónde está el problema?» (paso Resultado, con hallazgo): sobre lo que el operario marcó en
  * «¿Qué se intervino?», agrupado por equipo. Con un solo elemento no pregunta (el problema queda ahí);
- * con varios, se marcan uno o más como casillas. Debajo de cada uno, «¿Qué le encontraste?» (opcional).
+ * con varios, se marcan uno o más como casillas. Debajo de cada uno, «¿Qué le encontraste?» (obligatorio).
  */
 @Composable
 internal fun DondeProblema(uiState: CapturaUiState, viewModel: CapturaViewModel) {
@@ -43,12 +43,9 @@ internal fun DondeProblema(uiState: CapturaUiState, viewModel: CapturaViewModel)
         SubestacionType.SectionLabel("¿Dónde está el problema?")
         if (partes.size == 1) {
             val p = partes.single()
-            Text(
-                "Queda en lo que marcaste: ${p.grupo.titulo} › ${p.elementoNombre}",
-                color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp
-            )
-            CampoOtro("¿Qué le encontraste? · opcional", uiState.detallesProblema[p.marca].orEmpty(), "Ej. Borne recalentado",
-                { viewModel.onProblemaDetalle(p.marca, it) }, unaLinea = false)
+            QuedaEnLoMarcado(p)
+            CampoOtro("¿Qué le encontraste? · obligatorio", uiState.detallesProblema[p.marca].orEmpty(), "Ej. Borne recalentado",
+                { viewModel.onProblemaDetalle(p.marca, it) }, unaLinea = false, falta = uiState.detallesProblema[p.marca].isNullOrBlank())
             return@Column
         }
         Text(
@@ -56,14 +53,10 @@ internal fun DondeProblema(uiState: CapturaUiState, viewModel: CapturaViewModel)
             color = if (uiState.faltaDondeProblema) SubestacionColors.Red else SubestacionColors.TextTertiary,
             fontWeight = FontWeight.SemiBold, fontSize = 13.sp
         )
-        val grupos = partes.groupBy { it.grupo }
-        grupos.forEach { (grupo, delGrupo) ->
-            if (grupos.size > 1 || grupo.elegido) TituloConjunto(grupo.conjunto, grupo.titulo)
-            delGrupo.forEach { parte ->
-                OpcionProblema(parte.elementoNombre, parte.marca in elegidos, { viewModel.onProblemaToggle(parte.marca) }) {
-                    CampoOtro("¿Qué le encontraste? · opcional", uiState.detallesProblema[parte.marca].orEmpty(), "Ej. Borne recalentado",
-                        { viewModel.onProblemaDetalle(parte.marca, it) }, unaLinea = false)
-                }
+        PorEquipo(partes) { parte ->
+            OpcionProblema(parte.elementoNombre, parte.marca in elegidos, { viewModel.onProblemaToggle(parte.marca) }) {
+                CampoOtro("¿Qué le encontraste? · obligatorio", uiState.detallesProblema[parte.marca].orEmpty(), "Ej. Borne recalentado",
+                    { viewModel.onProblemaDetalle(parte.marca, it) }, unaLinea = false, falta = uiState.detallesProblema[parte.marca].isNullOrBlank())
             }
         }
     }

@@ -548,9 +548,9 @@ private fun CasillaElemento(nombre: String, seleccionado: Boolean, modifier: Mod
 }
 
 @Composable
-internal fun CampoOtro(etiqueta: String, valor: String, ejemplo: String, onChange: (String) -> Unit, unaLinea: Boolean = true) {
+internal fun CampoOtro(etiqueta: String, valor: String, ejemplo: String, onChange: (String) -> Unit, unaLinea: Boolean = true, falta: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(etiqueta, color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        Text(etiqueta, color = if (falta) SubestacionColors.Red else SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
         OutlinedTextField(
             value = valor,
             onValueChange = onChange,

@@ -94,6 +94,7 @@ class SubestacionHomeViewModelTest {
         )
         every { obtenerEstacionesCacheUseCase() } returns flowOf(emptyList())
         every { tokenManager.getUsername() } returns flowOf("tecnico.test")
+        every { tokenManager.getNombreVisible() } returns flowOf("tecnico.test")
         every { obtenerCumplimientoAnioLocalUseCase(any()) } returns flowOf(emptyList())
         coEvery { sincronizarCumplimientoAnioUseCase(any()) } returns Result.success(Unit)
         coEvery { sincronizarCumplimientoAnioUseCase.paraHome(any()) } returns Result.success(Unit)
