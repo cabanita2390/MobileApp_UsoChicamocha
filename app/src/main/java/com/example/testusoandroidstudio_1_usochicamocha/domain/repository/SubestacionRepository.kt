@@ -43,6 +43,9 @@ interface SubestacionRepository {
     /** «Descartar» un registro que no se envió: borrado lógico, ya no se envía ni se muestra. */
     suspend fun descartarEjecucion(ejecucionUuid: String)
 
+    /** Quita el aviso «se guardó sin la cita» de una visita ya enviada. */
+    suspend fun quitarAvisoCita(ejecucionUuid: String)
+
     /** Estado de envío del registro local (null si no existe): alimenta la confirmación de captura. */
     fun observarEjecucionLocal(uuidCliente: String): Flow<Ejecucion?>
     suspend fun syncEjecucion(ejecucion: Ejecucion): Result<Unit>

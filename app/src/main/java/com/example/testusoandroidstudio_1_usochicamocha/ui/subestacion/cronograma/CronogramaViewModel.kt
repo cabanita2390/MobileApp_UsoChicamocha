@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.cronograma
 
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.mensajeParaUsuario
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.CitaProgramada
@@ -128,7 +129,7 @@ class CronogramaViewModel @Inject constructor(
                 .onFailure { e ->
                     _uiState.update {
                         if (citasCrudas.isEmpty()) {
-                            it.copy(isLoading = false, error = e.message ?: "Sin conexión. No hay datos guardados para este mes.")
+                            it.copy(isLoading = false, error = mensajeParaUsuario(e, "Sin conexión. No hay datos guardados para este mes."))
                         } else {
                             it.copy(error = null)
                         }
@@ -177,7 +178,7 @@ class CronogramaViewModel @Inject constructor(
                 .onSuccess { detalle ->
                     if (detalle != null) onResuelto(detalle.id) else onError("Aún no hay un registro para esta cita.")
                 }
-                .onFailure { e -> onError(e.message ?: "No se pudo abrir el detalle.") }
+                .onFailure { e -> onError(mensajeParaUsuario(e, "No se pudo abrir el detalle.")) }
         }
     }
 

@@ -10,4 +10,9 @@ data class Machine(
     val runtExpirationDate: String?,
     val soatExpirationDate: String?,
     var isSelected: Boolean = false
-)
+) {
+    /** «Nombre - Modelo - N.º interno», sin los datos que la máquina no tiene. */
+    val etiqueta: String
+        get() = listOf(name, model, internalIdentificationNumber).filter { it.isNotBlank() }
+            .joinToString(" - ").ifEmpty { "Máquina $id" }
+}

@@ -10,4 +10,6 @@ interface VehiculoOilChangeRepository {
 
     /** Borra un cambio de aceite que todavía no se envió (p. ej. uno viejo sin cantidad, que el backend rechaza). */
     suspend fun deletePending(localId: Int)
+    /** Vuelve a la cola un cambio de aceite que el servidor rechazó. */
+    suspend fun reintentar(localId: Int)
 }

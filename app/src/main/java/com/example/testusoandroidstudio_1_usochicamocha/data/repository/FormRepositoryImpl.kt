@@ -1,5 +1,7 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.repository
 
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.motivoRechazoServidor
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.esRechazoPermanente
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.PresionLlantasJson
 import android.content.Context
 import android.net.Uri
@@ -15,6 +17,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.model.Form
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.PendingFormStatus
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.toEntity
 import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.FormRepository
+import com.example.testusoandroidstudio_1_usochicamocha.util.ServiceDateTime
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -23,7 +26,6 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
-import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -82,6 +84,13 @@ class FormRepositoryImpl @Inject constructor(
      * Implementa lógica simplificada para prevenir formularios duplicados
      * SIN usar tabla de tracking adicional
      */
+    override suspend fun reintentarForm(uuid: String) = formDao.reintentar(uuid)
+
+    override suspend fun eliminarFormPendiente(uuid: String) {
+        imageDao.eliminarDelFormulario(uuid)
+        formDao.eliminarPendiente(uuid)
+    }
+
     override suspend fun syncForm(form: Form): Result<Unit> {
         val workerId = "worker_${Thread.currentThread().id}"
         
@@ -123,9 +132,17 @@ class FormRepositoryImpl @Inject constructor(
             } else {
                 // 4. MANEJAR FALLO
                 formDao.markAsNotSyncing(form.UUID)
-                
-                Log.e(TAG, "❌ Form ${form.UUID} sync failed: ${response.code()}")
-                Result.failure(Exception("Error del servidor al sincronizar formulario: ${response.code()}"))
+                val codigo = response.code()
+                if (esRechazoPermanente(codigo)) {
+                    // Datos que el servidor no acepta: reintentar no lo arregla. Queda rechazado con el motivo
+                    // (lo ve el usuario en pendientes) y deja de reenviarse solo.
+                    val motivo = motivoRechazoServidor(response.errorBody()?.string(), codigo)
+                    formDao.marcarRechazado(form.UUID, motivo)
+                    Log.e(TAG, "⛔ Form ${form.UUID} rechazado por el servidor ($codigo): $motivo")
+                    return Result.failure(Exception(motivo))
+                }
+                Log.e(TAG, "❌ Form ${form.UUID} sync failed: $codigo")
+                Result.failure(Exception("Error del servidor al sincronizar formulario: $codigo"))
             }
         } catch (e: Exception) {
             // 5. MANEJAR EXCEPCIÓN
@@ -145,6 +162,7 @@ class FormRepositoryImpl @Inject constructor(
     }
 
     override suspend fun syncImage(formId: Long, imageUri: String): Result<Unit> {
+        var tempFile: File? = null
         return try {
             val uri = Uri.parse(imageUri)
 
@@ -152,20 +170,21 @@ class FormRepositoryImpl @Inject constructor(
             val inputStream = context.contentResolver.openInputStream(uri)
                 ?: return Result.failure(Exception("No se pudo abrir el URI: $imageUri"))
 
-            val tempFile = File(context.cacheDir, "temp_${System.currentTimeMillis()}.jpg")
+            val copia = File(context.cacheDir, "temp_${System.currentTimeMillis()}.jpg")
+            tempFile = copia
             inputStream.use { input ->
-                tempFile.outputStream().use { output ->
+                copia.outputStream().use { output ->
                     input.copyTo(output)
                 }
             }
 
             // 2. Creamos el RequestBody a partir del archivo
-            val requestFile = tempFile.asRequestBody("image/jpeg".toMediaTypeOrNull())
+            val requestFile = copia.asRequestBody("image/jpeg".toMediaTypeOrNull())
 
             // 3. Ojo al nombre del parámetro: "imagen"
             val imagePart = MultipartBody.Part.createFormData(
                 "imagen",                  // nombre del campo que espera el backend
-                tempFile.name,             // nombre del archivo enviado
+                copia.name,                // nombre del archivo enviado
                 requestFile                // contenido
             )
 
@@ -187,6 +206,9 @@ class FormRepositoryImpl @Inject constructor(
             }
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            // Auditoría H-33: la copia temporal ya no sirve, se haya subido o no.
+            tempFile?.delete()
         }
     }
 
@@ -201,9 +223,10 @@ class FormRepositoryImpl @Inject constructor(
     }
 
     private fun Form.toDto(): FormDto {
-        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.getDefault())
-        sdf.timeZone = TimeZone.getTimeZone("UTC")
-        val isoDateString = sdf.format(Date(this.timestamp))
+        // Hora local sin zona, como la espera el LocalDateTime del backend. Antes iba en UTC con
+        // 'Z' y el backend la guardaba como hora de Colombia: +5 h (una inspección a las 19:30
+        // quedaba registrada a las 00:30 del día siguiente).
+        val isoDateString = ServiceDateTime.toBackendLocal(this.timestamp)
 
         return FormDto(
             UUID = this.UUID,

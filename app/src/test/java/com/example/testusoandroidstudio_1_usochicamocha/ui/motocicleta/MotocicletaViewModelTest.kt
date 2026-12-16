@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.motocicleta
 
+import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.InspeccionMotoRepository
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ConfigLlantas
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.PosicionLlanta
 import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.LlantasRepository
@@ -57,6 +58,8 @@ class MotocicletaViewModelTest {
     lateinit var motoOilChangeRepository: MotoOilChangeRepository
     @MockK
     lateinit var llantasRepository: LlantasRepository
+    @MockK
+    lateinit var inspeccionMotoRepository: InspeccionMotoRepository
 
     private lateinit var viewModel: MotocicletaViewModel
 
@@ -99,7 +102,8 @@ class MotocicletaViewModelTest {
             documentoMotoDao,
             localSyncCoordinator,
             motoOilChangeRepository,
-            llantasRepository
+            llantasRepository,
+            inspeccionMotoRepository
         )
     }
 

@@ -30,7 +30,7 @@ class AppDatabaseMigrationTest {
     private val nombreDb = "migracion_test.db"
 
     private companion object {
-        const val VERSION_ACTUAL = 68
+        const val VERSION_ACTUAL = 70
     }
 
     @Before
@@ -48,7 +48,8 @@ class AppDatabaseMigrationTest {
         AppDatabase.MIGRATION_56_57, AppDatabase.MIGRATION_57_58, AppDatabase.MIGRATION_58_59,
         AppDatabase.MIGRATION_59_60, AppDatabase.MIGRATION_60_61, AppDatabase.MIGRATION_61_62,
         AppDatabase.MIGRATION_62_63, AppDatabase.MIGRATION_63_64, AppDatabase.MIGRATION_64_65,
-        AppDatabase.MIGRATION_65_66, AppDatabase.MIGRATION_66_67, AppDatabase.MIGRATION_67_68
+        AppDatabase.MIGRATION_65_66, AppDatabase.MIGRATION_66_67, AppDatabase.MIGRATION_67_68,
+        AppDatabase.MIGRATION_68_69, AppDatabase.MIGRATION_69_70
     ).filter { it.startVersion >= version }.toTypedArray()
 
     private fun crearBaseEnVersion(version: Int): SQLiteDatabase {
@@ -584,6 +585,74 @@ class AppDatabaseMigrationTest {
             kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().reemplazar(listOf(fila.copy(listaRepuestosNombre = "Rodamientos de bombas"))) }
             assertEquals("Rodamientos de bombas",
                 kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().getAllFlow().first() }.single().listaRepuestosNombre)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_68_a_69_las_colas_de_flota_quedan_sin_rechazo_y_los_cambios_de_aceite_con_uuid() {
+        crearBaseEnVersion(68).apply {
+            execSQL(
+                "INSERT INTO vehiculo_oil_changes (placa, timestamp, oilType, oilBrandId, oilBrandName, quantity, kmAtChange, " +
+                    "intervalKm, airFilterChanged, assetType, isSynced, isSyncing) VALUES ('ABC123', 1, '15W40', 2, 'Mobil', 4.0, " +
+                    "1000, 5000, 0, 'VEHICLE', 0, 0)"
+            )
+            execSQL(
+                "INSERT INTO vehiculo_oil_changes (placa, timestamp, oilType, oilBrandId, oilBrandName, quantity, kmAtChange, " +
+                    "intervalKm, airFilterChanged, assetType, isSynced, isSyncing) VALUES ('XYZ987', 2, '15W40', 2, 'Mobil', 4.0, " +
+                    "2000, 5000, 0, 'VEHICLE', 0, 0)"
+            )
+            execSQL(
+                "INSERT INTO maintenance_forms (machineId, brandId, dateTime, brand, quantity, currentHourMeter, averageHoursChange, " +
+                    "type, isSynced, isSyncing, syncError) VALUES (1, 3, 1, 'Shell', 5.0, 900, 250, 'motor', 0, 0, 'Error 400')"
+            )
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(68))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase // aquí corre la migración y la validación del esquema
+            assertEquals(VERSION_ACTUAL, sqlite.version)
+            val cambios = kotlinx.coroutines.runBlocking { db.vehiculoOilChangeDao().getPending() }
+            assertEquals(2, cambios.size)
+            assertTrue(cambios.all { it.uuidCliente.length == 36 && !it.rechazado && it.errorServidor == null })
+            assertEquals("cada cambio en cola recibe su propio UUID", 2, cambios.map { it.uuidCliente }.toSet().size)
+            val maquina = kotlinx.coroutines.runBlocking { db.machineOilChangeDao().getPendingMachineOilChangeForms().first() }.single()
+            assertEquals(36, maquina.uuidCliente.length)
+            assertEquals(false, maquina.rechazado)
+            assertEquals("Error 400", maquina.syncError)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_69_a_70_las_visitas_en_cola_quedan_sin_aviso_de_cita() {
+        crearBaseEnVersion(69).apply {
+            execSQL(
+                "INSERT INTO pending_mant_ejecucion (uuidCliente, fecha, mesEjecucion, semanaEjecucion, estacionId, " +
+                    "estacionNombre, tipoMantenimiento, tipoActividad, actividadId, programacionId, esProgramada, resultado, " +
+                    "observaciones, isSynced, isSyncing, syncFallido) VALUES ('u-1', '2026-12-05', 12, 1, 13, 'Holanda', " +
+                    "'PREVENTIVO', 'INSPECCION', 5, 84, 1, 'CONFORME', 'obs', 1, 0, 0)"
+            )
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(69))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase
+            assertEquals(VERSION_ACTUAL, sqlite.version)
+            val fila = kotlinx.coroutines.runBlocking { db.ejecucionDao().getByUuid("u-1") }!!
+            assertEquals(null, fila.avisoCita)
+            assertTrue("una visita ya enviada no reaparece en la Cola",
+                kotlinx.coroutines.runBlocking { db.ejecucionDao().getColaFlow().first() }.isEmpty())
         } finally {
             db.close()
         }

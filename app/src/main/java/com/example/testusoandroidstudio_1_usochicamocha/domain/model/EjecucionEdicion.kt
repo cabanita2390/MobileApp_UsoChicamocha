@@ -28,5 +28,7 @@ data class EjecucionEdicion(
     val motivoRetrasoId: Long? = null,
     val motivoRetrasoDetalle: String? = null,
     /** «¿Otro componente crítico?» (V61): null = no cambia; "" = se quita. */
-    val criticoOtro: String? = null
+    val criticoOtro: String? = null,
+    /** Versión de la visita que se abrió (V66): si otra persona la editó después, el servidor responde 409. */
+    val version: Int? = null
 )

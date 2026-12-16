@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.detalle
 
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.mensajeParaUsuario
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EjecucionDetalle
@@ -57,7 +58,7 @@ class DetalleViewModel @Inject constructor(
                 .onFailure { e ->
                     _uiState.update {
                         if (it.detalle == null) {
-                            it.copy(isLoading = false, error = e.message ?: "Sin conexión y no hay datos guardados de este registro.")
+                            it.copy(isLoading = false, error = mensajeParaUsuario(e, "Sin conexión y no hay datos guardados de este registro."))
                         } else {
                             it.copy(error = null)
                         }

@@ -1,5 +1,7 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.motocicleta
 
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.mensajeParaUsuario
+import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.InspeccionMotoRepository
 import android.annotation.SuppressLint
 import android.util.Log
 import android.net.Uri
@@ -130,7 +132,8 @@ class MotocicletaViewModel @Inject constructor(
     private val documentoMotoDao: DocumentoMotoDao,
     private val localSyncCoordinator: LocalSyncCoordinator,
     private val motoOilChangeRepository: MotoOilChangeRepository,
-    private val llantasRepository: LlantasRepository
+    private val llantasRepository: LlantasRepository,
+    private val inspeccionMotoRepository: InspeccionMotoRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MotocicletaUiState())
@@ -255,19 +258,41 @@ class MotocicletaViewModel @Inject constructor(
                     else "✅ Sincronización completada"
                     _uiState.update { it.copy(isSyncingOilChanges = false, syncMessage = mensaje) }
                 } else {
-                    val error = result.exceptionOrNull()?.message ?: "Error desconocido"
-                    Log.e("MotocicletaVM", "❌ Error sincronizando cambios de aceite: $error")
-                    _uiState.update { it.copy(isSyncingOilChanges = false, syncMessage = "❌ Error: $error") }
+                    val error = result.exceptionOrNull()
+                    Log.e("MotocicletaVM", "❌ Error sincronizando cambios de aceite: ${error?.message}")
+                    val mensaje = mensajeParaUsuario(error, "No se pudieron enviar los cambios de aceite. Intenta de nuevo.")
+                    _uiState.update { it.copy(isSyncingOilChanges = false, syncMessage = "❌ $mensaje") }
                 }
             } catch (e: Exception) {
                 Log.e("MotocicletaVM", "❌ Excepción sincronizando cambios de aceite", e)
-                _uiState.update { it.copy(isSyncingOilChanges = false, syncMessage = "❌ Error: ${e.message}") }
+                val mensaje = mensajeParaUsuario(e, "No se pudieron enviar los cambios de aceite. Intenta de nuevo.")
+                _uiState.update { it.copy(isSyncingOilChanges = false, syncMessage = "❌ $mensaje") }
             }
         }
     }
 
     fun onDeletePendingOilChange(localId: Int) {
         viewModelScope.launch { motoOilChangeRepository.deletePending(localId) }
+    }
+
+    /** Cambio de aceite rechazado por el servidor: vuelve a la cola y se envía de nuevo. */
+    fun onReintentarOilChange(localId: Int) {
+        viewModelScope.launch {
+            motoOilChangeRepository.reintentar(localId)
+            onSyncOilChangesClicked()
+        }
+    }
+
+    /** Inspección rechazada por el servidor: vuelve a la cola y se envía de nuevo. */
+    fun onReintentarInspeccion(uuid: String) {
+        viewModelScope.launch {
+            inspeccionMotoRepository.reintentar(uuid)
+            syncPendingInspections()
+        }
+    }
+
+    fun onEliminarInspeccionRechazada(uuid: String) {
+        viewModelScope.launch { inspeccionMotoRepository.eliminarPendiente(uuid) }
     }
 
     fun clearSyncMessage() {
@@ -946,12 +971,10 @@ class MotocicletaViewModel @Inject constructor(
                             errorCount++
                             val errorMsg = result.exceptionOrNull()?.message ?: "Error desconocido"
                             Log.e("MotocicletaVM", "❌ Error sincronizando ${inspeccion.uuid}: $errorMsg")
-                            result.exceptionOrNull()?.printStackTrace()
                         }
                     } catch (e: Exception) {
                         errorCount++
-                        Log.e("MotocicletaVM", "💥 Excepción en sync de ${inspeccion.uuid}: ${e.message}")
-                        e.printStackTrace()
+                        Log.e("MotocicletaVM", "💥 Excepción en sync de ${inspeccion.uuid}", e)
                     }
                 }
 
@@ -976,7 +999,7 @@ class MotocicletaViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isSyncingPending = false,
-                        syncMessage = "❌ Error: ${e.localizedMessage}"
+                        syncMessage = "❌ " + mensajeParaUsuario(e, "No se pudieron enviar las inspecciones. Intenta de nuevo.")
                     )
                 }
                 Log.e("MotocicletaVM", "Error en syncPendingInspections", e)

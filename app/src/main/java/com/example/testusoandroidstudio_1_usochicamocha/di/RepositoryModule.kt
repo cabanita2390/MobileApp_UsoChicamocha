@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.di
 
+import com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.VehiculoOilChangeDao
 import android.content.Context
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.TokenManager
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.*
@@ -54,8 +55,10 @@ object RepositoryModule {
         vehiculoInspectionDao: VehiculoInspectionDao,
         vehiculoDao: VehiculoDao,
         documentoVehiculoDao: DocumentoVehiculoDao,
-        apiService: ApiService
-    ): VehiculoInspectionRepository = VehiculoInspectionRepositoryImpl(vehiculoInspectionDao, vehiculoDao, documentoVehiculoDao, apiService)
+        apiService: ApiService,
+        vehiculoOilChangeDao: VehiculoOilChangeDao
+    ): VehiculoInspectionRepository =
+        VehiculoInspectionRepositoryImpl(vehiculoInspectionDao, vehiculoDao, documentoVehiculoDao, apiService, vehiculoOilChangeDao)
 
     @Provides
     @Singleton

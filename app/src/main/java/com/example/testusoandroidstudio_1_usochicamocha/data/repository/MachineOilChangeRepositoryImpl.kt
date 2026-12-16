@@ -1,5 +1,7 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.repository
 
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.motivoRechazoServidor
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.esRechazoPermanente
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.MachineOilChangeDao
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.toDomain
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.ApiService
@@ -15,6 +17,8 @@ class MachineOilChangeRepositoryImpl @Inject constructor(
     private val machineOilChangeDao: MachineOilChangeDao,
     private val apiService: ApiService
 ) : MachineOilChangeRepository {
+
+    override suspend fun reintentarMachineOilChange(id: Int) = machineOilChangeDao.reintentar(id)
 
     override suspend fun saveMachineOilChangeLocally(machineOilChange: MachineOilChangeForm): Result<Unit> {
         return try {
@@ -51,6 +55,12 @@ class MachineOilChangeRepositoryImpl @Inject constructor(
                 Result.success(Unit)
             } else {
                 val errorBody = response.errorBody()?.string()
+                if (esRechazoPermanente(response.code())) {
+                    // Datos que el servidor no acepta: queda rechazado con el motivo y deja de reenviarse solo.
+                    val motivo = motivoRechazoServidor(errorBody, response.code())
+                    machineOilChangeDao.marcarRechazado(machineOilChange.id, motivo)
+                    return Result.failure(Exception(motivo))
+                }
                 val errorMessage = try {
                     if (!errorBody.isNullOrEmpty()) {
                         org.json.JSONObject(errorBody).optString("message", errorBody)

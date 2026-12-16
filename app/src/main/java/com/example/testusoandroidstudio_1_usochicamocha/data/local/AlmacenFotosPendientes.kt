@@ -47,7 +47,9 @@ class AlmacenFotosPendientes @Inject constructor(
             try {
                 val pendientes = imageDao.getNoSincronizadas()
                 moverDesdeCache(pendientes)
-                borrarHuerfanas(imageDao.getNoSincronizadas(), borradores.fotosEnUso())
+                val enBorradores = borradores.fotosEnUso()
+                borrarHuerfanas(imageDao.getNoSincronizadas(), enBorradores)
+                borrarCapturasViejasDelCache(imageDao.getNoSincronizadas(), enBorradores)
             } catch (e: Exception) {
                 Log.e(TAG, "No se pudo preparar el almacén de fotos pendientes", e)
             }
@@ -97,6 +99,22 @@ class AlmacenFotosPendientes @Inject constructor(
         val limite = System.currentTimeMillis() - EDAD_HUERFANA_MS
         directorio.listFiles()?.forEach { archivo ->
             if (archivo.canonicalPath !in enUso && archivo.lastModified() < limite) archivo.delete()
+        }
+    }
+
+    /**
+     * Auditoría H-33: la cámara escribe en el caché (photo_*, subestacion_*) y la subida usaba copias
+     * temporales (temp_*); nada las borraba. Las que nadie usa y tienen más de [EDAD_HUERFANA_MS] se borran.
+     */
+    private fun borrarCapturasViejasDelCache(pendientes: List<ImageEntity>, fotosDeBorradores: Set<String>) {
+        val enUso = (pendientes.map { it.localUri } + fotosDeBorradores).mapNotNull { archivoDe(it)?.canonicalPath }.toSet()
+        val limite = System.currentTimeMillis() - EDAD_HUERFANA_MS
+        val prefijos = listOf("photo_", "subestacion_", "temp_")
+        context.cacheDir.listFiles()?.forEach { archivo ->
+            if (archivo.isFile && prefijos.any { archivo.name.startsWith(it) } && archivo.name.endsWith(".jpg")
+                && archivo.canonicalPath !in enUso && archivo.lastModified() < limite) {
+                archivo.delete()
+            }
         }
     }
 

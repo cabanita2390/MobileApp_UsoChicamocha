@@ -30,4 +30,11 @@ interface MachineOilChangeDao {
 
     @Query("SELECT * FROM maintenance_forms WHERE id = :id")
     suspend fun getMachineOilChangeById(id: Int): MachineOilChangeEntity?
+
+    /** El servidor lo rechazó (4xx permanente): deja de reintentarse solo; syncError dice por qué. */
+    @Query("UPDATE maintenance_forms SET isSyncing = 0, rechazado = 1, syncError = :motivo WHERE id = :id")
+    suspend fun marcarRechazado(id: Int, motivo: String)
+
+    @Query("UPDATE maintenance_forms SET rechazado = 0, syncError = NULL WHERE id = :id AND isSynced = 0")
+    suspend fun reintentar(id: Int)
 }

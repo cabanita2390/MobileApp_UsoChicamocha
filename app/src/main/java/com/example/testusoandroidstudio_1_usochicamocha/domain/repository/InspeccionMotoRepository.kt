@@ -18,4 +18,8 @@ interface InspeccionMotoRepository {
 
     /** Limpia locks colgados al inicio del worker */
     suspend fun resetStuckSyncing()
+    /** Vuelve a la cola una inspección que el servidor rechazó. */
+    suspend fun reintentar(uuid: String)
+    /** Borra una inspección que nunca llegó al servidor. */
+    suspend fun eliminarPendiente(uuid: String)
 }

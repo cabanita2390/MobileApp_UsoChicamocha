@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura
 
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.mensajeParaUsuario
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -84,6 +85,8 @@ data class CapturaUiState(
     // Modo edición (M6) — corrige una ejecución ya sincronizada, requiere red y un
     // motivo de al menos 15 caracteres. Estación/disciplina/programacionId no se tocan.
     val editandoId: Long? = null,
+    /** Versión de la visita que se abrió para editar (backend V66; null en backends anteriores). */
+    val versionEditando: Int? = null,
     val cargandoEdicion: Boolean = false,
     val motivoEdicion: String = "",
     val errorEdicion: String? = null,
@@ -1005,6 +1008,7 @@ class CapturaViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             cargandoEdicion = false,
+                            versionEditando = d.version,
                             responsableOriginal = d.responsable,
                             fecha = d.fecha,
                             estacionId = d.estacionId,
@@ -1081,7 +1085,7 @@ class CapturaViewModel @Inject constructor(
                 }
                 .onFailure { e ->
                     _uiState.update {
-                        it.copy(cargandoEdicion = false, errorEdicion = e.message ?: "No se pudo cargar el registro para editar.")
+                        it.copy(cargandoEdicion = false, errorEdicion = mensajeParaUsuario(e, "No se pudo cargar el registro para editar."))
                     }
                 }
         }
@@ -1951,13 +1955,14 @@ class CapturaViewModel @Inject constructor(
                 motivoRetrasoId = motivoRetrasoId,
                 motivoRetrasoDetalle = motivoRetrasoDetalle,
                 // Con la pregunta de críticos se envía siempre ("" = se quita); sin ella, null = no cambia.
-                criticoOtro = if (s.conCriticos) s.criticoOtroAEnviar.orEmpty() else null
+                criticoOtro = if (s.conCriticos) s.criticoOtroAEnviar.orEmpty() else null,
+                version = s.versionEditando
             )
             editarEjecucionUseCase(id, edicion)
                 .onSuccess { _uiState.update { it.copy(isSaving = false, saveCompleted = true) } }
                 .onFailure { e ->
                     _uiState.update {
-                        it.copy(isSaving = false, errorEdicion = e.message ?: "No se pudo guardar la edición.")
+                        it.copy(isSaving = false, errorEdicion = mensajeParaUsuario(e, "No se pudo guardar la edición."))
                     }
                 }
         }

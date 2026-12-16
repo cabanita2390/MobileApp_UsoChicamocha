@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo build debug: backend local por HTTP. El build release no permite tráfico sin cifrar. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- Emulador → backend en el PC -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+    <!-- Celular físico por WiFi -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.2.236.89</domain>
+    </domain-config>
+    <!-- Celular por USB + adb reverse -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

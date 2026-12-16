@@ -35,6 +35,24 @@ android {
             keyAlias = "usochicamocha"
             keyPassword = "Usochicamocha1"
         }
+        // Firma de producción: fuera del repositorio. Antes el release se firmaba con el keystore
+        // de depuración, que está versionado junto con sus claves, y cualquiera con el repo podía
+        // firmar un APK que Android acepta como actualización. Se toma de ~/.gradle/gradle.properties
+        // o de variables de entorno (USOCHICAMOCHA_RELEASE_STORE_FILE, _STORE_PASSWORD, _KEY_ALIAS,
+        // _KEY_PASSWORD). Sin ellas el release sale sin firmar (o se firma con el asistente
+        // "Generate Signed App Bundle / APK" de Android Studio).
+        val firmaRelease = listOf("STORE_FILE", "STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD").associateWith { clave ->
+            (project.findProperty("USOCHICAMOCHA_RELEASE_$clave") as String?)
+                ?: System.getenv("USOCHICAMOCHA_RELEASE_$clave")
+        }
+        if (firmaRelease.values.none { it.isNullOrBlank() }) {
+            create("release") {
+                storeFile = file(firmaRelease.getValue("STORE_FILE")!!)
+                storePassword = firmaRelease.getValue("STORE_PASSWORD")
+                keyAlias = firmaRelease.getValue("KEY_ALIAS")
+                keyPassword = firmaRelease.getValue("KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -44,8 +62,9 @@ android {
             //buildConfigField("String", "BASE_URL", "\"http://10.0.2.2:8080/api/\"")
         }
         release {
-            signingConfig = signingConfigs.getByName("debugFixed")
-            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+            // R8: reglas en proguard-rules.pro (el código propio no se toca; se reducen las librerías).
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

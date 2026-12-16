@@ -38,7 +38,9 @@ data class EjecucionDetalle(
     val motivoRetraso: String? = null,
     val motivoRetrasoDetalle: String? = null,
     /** «¿Otro componente crítico?» escrito (V61); null si nada. */
-    val criticoOtro: String? = null
+    val criticoOtro: String? = null,
+    /** Versión que se leyó (backend V66); al editar se devuelve para no pisar la edición de otra persona. */
+    val version: Int? = null
 ) {
     /** Lo que se muestra del retraso: el nombre del motivo o el texto de «Otro motivo»; null si no hay. */
     val textoMotivoRetraso: String?

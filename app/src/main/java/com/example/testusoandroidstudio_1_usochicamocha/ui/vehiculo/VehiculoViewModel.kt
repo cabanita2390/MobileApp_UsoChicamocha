@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.vehiculo
 
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.mensajeParaUsuario
 import android.annotation.SuppressLint
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -771,7 +772,7 @@ class VehiculoViewModel @Inject constructor(
                     LocalSyncCoordinator.SyncTrigger.ManualSync(LocalSyncCoordinator.SyncType.VEHICLES_DOCUMENTS)
                 )
             } else {
-                val errorMsg = result.exceptionOrNull()?.message ?: "Error al actualizar. Intenta de nuevo."
+                val errorMsg = mensajeParaUsuario(result.exceptionOrNull(), "Error al actualizar. Intenta de nuevo.")
                 _uiState.update { it.copy(isSyncing = false, syncMessage = errorMsg, vehicleSyncError = errorMsg) }
             }
         }

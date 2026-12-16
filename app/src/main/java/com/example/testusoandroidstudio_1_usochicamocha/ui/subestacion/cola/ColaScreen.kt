@@ -164,7 +164,8 @@ fun ColaScreen(
                             },
                             onDescartar = { viewModel.descartarFotosPerdidas(ejecucion.uuidCliente) },
                             onReintentar = { viewModel.reintentarRechazado(ejecucion.uuidCliente) },
-                            onDescartarRegistro = { uuidADescartar = ejecucion.uuidCliente }
+                            onDescartarRegistro = { uuidADescartar = ejecucion.uuidCliente },
+                            onEntendidoAviso = { viewModel.quitarAvisoCita(ejecucion.uuidCliente) }
                         )
                     }
                 }
@@ -223,7 +224,8 @@ private fun ColaItem(
     onGaleria: () -> Unit,
     onDescartar: () -> Unit,
     onReintentar: () -> Unit,
-    onDescartarRegistro: () -> Unit
+    onDescartarRegistro: () -> Unit,
+    onEntendidoAviso: () -> Unit = {}
 ) {
     // El registro (mant_ejecucion) y sus fotos (pending_images) sincronizan por separado
     // — el registro puede quedar "Enviado" mientras alguna foto todavía se sube/reintenta.
@@ -232,6 +234,8 @@ private fun ColaItem(
     val fotosPerdidas = ejecucion.fotosPerdidas > 0
     // Rechazado por el servidor: ya no se reintenta solo, el técnico decide.
     val rechazado = ejecucion.rechazado && !ejecucion.deOtroUsuario
+    // Enviada, pero el servidor no la contó para la cita (auditoría S-04).
+    val avisoCita = ejecucion.isSynced && ejecucion.avisoCita != null
     val (etiqueta, pillBg, pillFg) = when {
         ejecucion.deOtroUsuario -> Triple("De otro usuario", SubestacionColors.PurpleSurface, SubestacionColors.Purple)
         rechazado -> Triple("No enviado", SubestacionColors.RedBg, SubestacionColors.Red)
@@ -239,6 +243,7 @@ private fun ColaItem(
         ejecucion.syncFallido -> Triple("Error", SubestacionColors.RedBg, SubestacionColors.Red)
         ejecucion.isSyncing -> Triple("Enviando", SubestacionColors.PurpleSurface, SubestacionColors.Purple)
         ejecucion.isSynced && fotosPendientes -> Triple("Fotos pendientes", SubestacionColors.AmberBg, SubestacionColors.Amber)
+        avisoCita -> Triple("Sin cita", SubestacionColors.AmberBg, SubestacionColors.Amber)
         ejecucion.isSynced -> Triple("Enviado", SubestacionColors.GreenBg, SubestacionColors.Green)
         else -> Triple("En cola", SubestacionColors.AmberBg, SubestacionColors.Amber)
     }
@@ -251,6 +256,7 @@ private fun ColaItem(
         ejecucion.syncFallido -> "falló, se reintenta solo"
         ejecucion.isSyncing -> "subiendo ahora…"
         ejecucion.isSynced && fotosPendientes -> "registro guardado, subiendo fotos…"
+        avisoCita -> ejecucion.avisoCita!!
         ejecucion.isSynced -> "confirmado por el servidor"
         else -> "en cola, esperando señal"
     }
@@ -284,7 +290,7 @@ private fun ColaItem(
         SubestacionType.Hint(
             "$textoFotos · $textoEstado",
             color = if (rechazado || ejecucion.syncFallido || fotosPerdidas) SubestacionColors.Red
-                else if (fotosPendientes) SubestacionColors.Amber
+                else if (fotosPendientes || avisoCita) SubestacionColors.Amber
                 else SubestacionColors.TextQuaternary
         )
         if (rechazado) {
@@ -300,6 +306,9 @@ private fun ColaItem(
                 OutlinedButton(onClick = onGaleria) { Text("Galería") }
                 TextButton(onClick = onDescartar) { Text("Descartar", color = SubestacionColors.Red) }
             }
+        } else if (avisoCita && !fotosPendientes) {
+            Spacer(Modifier.height(11.dp))
+            OutlinedButton(onClick = onEntendidoAviso) { Text("Entendido") }
         }
     }
 }

@@ -16,4 +16,7 @@ class RegistrosRechazadosUseCase @Inject constructor(
 
     /** Borrado lógico: ya no se envía ni se muestra. */
     suspend fun descartar(ejecucionUuid: String) = repository.descartarEjecucion(ejecucionUuid)
+
+    /** «Entendido» en el aviso de una visita guardada sin su cita: deja de mostrarse en la Cola. */
+    suspend fun quitarAvisoCita(ejecucionUuid: String) = repository.quitarAvisoCita(ejecucionUuid)
 }

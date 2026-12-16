@@ -1,5 +1,7 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.main
 
+import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.MachineOilChangeRepository
+import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.FormRepository
 import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
@@ -47,7 +49,9 @@ class MainViewModel @Inject constructor(
     private val getPendingMachineOilChangeFormsUseCase: GetPendingMachineOilChangeFormsUseCase,
     private val localSyncCoordinator: LocalSyncCoordinator,
     private val triggerImageSyncUseCase: TriggerImageSyncUseCase,
-    private val tokenManager: TokenManager
+    private val tokenManager: TokenManager,
+    private val formRepository: FormRepository,
+    private val machineOilChangeRepository: MachineOilChangeRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MainUiState())
@@ -200,6 +204,29 @@ class MainViewModel @Inject constructor(
 
     fun clearSyncFormsMessage() {
         _uiState.update { it.copy(syncFormsMessage = null) }
+    }
+
+    /** Formulario rechazado por el servidor: vuelve a la cola y se envía de nuevo. */
+    fun onReintentarForm(uuid: String) {
+        viewModelScope.launch {
+            formRepository.reintentarForm(uuid)
+            onSyncFormsClicked()
+        }
+    }
+
+    fun onEliminarFormRechazado(uuid: String) {
+        viewModelScope.launch { formRepository.eliminarFormPendiente(uuid) }
+    }
+
+    fun onReintentarMachineOilChange(id: Int) {
+        viewModelScope.launch {
+            machineOilChangeRepository.reintentarMachineOilChange(id)
+            onSyncMachineOilChangeClicked()
+        }
+    }
+
+    fun onEliminarMachineOilChangeRechazado(id: Int) {
+        viewModelScope.launch { machineOilChangeRepository.deleteMachineOilChangeForm(id) }
     }
 
     fun onSyncMachineOilChangeClicked() {

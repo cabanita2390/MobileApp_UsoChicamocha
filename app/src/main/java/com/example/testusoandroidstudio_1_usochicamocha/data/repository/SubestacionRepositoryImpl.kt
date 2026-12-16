@@ -137,6 +137,8 @@ class SubestacionRepositoryImpl @Inject constructor(
 
     // Sus fotos se quedan en pending_images pero nunca suben: la ejecución no tiene serverId (ver
     // ImageDao.getPendingImagesForSync), y la Cola ya no la muestra.
+    override suspend fun quitarAvisoCita(ejecucionUuid: String) = ejecucionDao.quitarAvisoCita(ejecucionUuid)
+
     override suspend fun descartarEjecucion(ejecucionUuid: String) {
         ejecucionDao.descartar(ejecucionUuid)
     }
@@ -219,7 +221,8 @@ class SubestacionRepositoryImpl @Inject constructor(
 
             if (response.isSuccessful && response.body() != null) {
                 val serverId = response.body()!!.id
-                ejecucionDao.markAsSynced(ejecucion.uuidCliente, serverId)
+                ejecucionDao.markAsSynced(ejecucion.uuidCliente, serverId,
+                    avisoCitaNoEnlazada(ejecucion.programacionId, ejecucion.ordenId, response.body()!!.programacionId))
                 Log.d(TAG, "✅ Ejecucion ${ejecucion.uuidCliente} synced with serverId: $serverId")
                 Result.success(Unit)
             } else if (esRechazoPermanente(response.code())) {
@@ -250,18 +253,20 @@ class SubestacionRepositoryImpl @Inject constructor(
 
     /** Mismo flujo que FormRepositoryImpl.syncImage, pero con nombre de parte "file" (no "imagen"). */
     override suspend fun syncEvidencia(ejecucionServerId: Long, imageUri: String): Result<Unit> {
+        var tempFile: File? = null
         return try {
             val uri = Uri.parse(imageUri)
             val inputStream = context.contentResolver.openInputStream(uri)
                 ?: return Result.failure(Exception("No se pudo abrir el URI: $imageUri"))
 
-            val tempFile = File(context.cacheDir, "temp_ejecucion_${System.currentTimeMillis()}.jpg")
+            val copia = File(context.cacheDir, "temp_ejecucion_${System.currentTimeMillis()}.jpg")
+            tempFile = copia
             inputStream.use { input ->
-                tempFile.outputStream().use { output -> input.copyTo(output) }
+                copia.outputStream().use { output -> input.copyTo(output) }
             }
 
-            val requestFile = tempFile.asRequestBody("image/jpeg".toMediaTypeOrNull())
-            val filePart = MultipartBody.Part.createFormData("file", tempFile.name, requestFile)
+            val requestFile = copia.asRequestBody("image/jpeg".toMediaTypeOrNull())
+            val filePart = MultipartBody.Part.createFormData("file", copia.name, requestFile)
 
             val response = apiService.subirEvidenciaSubestacion(ejecucionServerId, filePart)
 
@@ -276,6 +281,9 @@ class SubestacionRepositoryImpl @Inject constructor(
             if (e is CancellationException) throw e
             Log.e(TAG, "❌ Exception subiendo evidencia", e)
             Result.failure(e)
+        } finally {
+            // Auditoría H-33: la copia temporal ya no sirve, se haya subido o no.
+            tempFile?.delete()
         }
     }
 
@@ -678,7 +686,8 @@ class SubestacionRepositoryImpl @Inject constructor(
                 lecturasHoras = edicion.lecturasHoras?.map { it.toDto() },
                 motivoRetrasoId = edicion.motivoRetrasoId,
                 motivoRetrasoDetalle = edicion.motivoRetrasoDetalle,
-                criticoOtro = edicion.criticoOtro
+                criticoOtro = edicion.criticoOtro,
+                version = edicion.version
             )
             val response = apiService.editarEjecucionSubestacion(id, request)
             if (response.isSuccessful && response.body() != null) {
@@ -860,3 +869,14 @@ class SubestacionRepositoryImpl @Inject constructor(
         }
     }
 }
+
+/** Texto del aviso que muestra la Cola cuando la visita se guardó sin cumplir la cita. */
+internal const val AVISO_CITA_NO_ENLAZADA =
+    "Se guardó como visita no programada: la cita ya estaba registrada por otra persona o no coincidía."
+
+/**
+ * Auditoría S-04: se envió con cita pero el servidor no la enlazó (una cita = una visita; si otro la
+ * registró antes, esta se guarda igual, sin cita). Sin aviso el técnico creía haber cumplido la cita.
+ */
+internal fun avisoCitaNoEnlazada(programacionEnviada: Long?, ordenId: Long?, programacionGuardada: Long?): String? =
+    if (programacionEnviada != null && ordenId == null && programacionGuardada == null) AVISO_CITA_NO_ENLAZADA else null

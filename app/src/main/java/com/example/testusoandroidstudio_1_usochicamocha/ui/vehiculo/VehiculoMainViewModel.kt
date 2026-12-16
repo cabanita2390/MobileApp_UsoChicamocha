@@ -117,6 +117,26 @@ class VehiculoMainViewModel @Inject constructor(
         viewModelScope.launch { oilChangeRepository.deletePending(localId) }
     }
 
+    /** Cambio de aceite rechazado por el servidor: vuelve a la cola y se envía de nuevo. */
+    fun onReintentarOilChange(localId: Int) {
+        viewModelScope.launch {
+            oilChangeRepository.reintentar(localId)
+            onSyncOilChangesClicked()
+        }
+    }
+
+    /** Inspección rechazada por el servidor: vuelve a la cola y se envía de nuevo. */
+    fun onReintentarInspeccion(uuid: String) {
+        viewModelScope.launch {
+            repository.reintentarInspeccion(uuid)
+            onSyncInspectionsClicked()
+        }
+    }
+
+    fun onEliminarInspeccionRechazada(uuid: String) {
+        viewModelScope.launch { repository.eliminarInspeccionPendiente(uuid) }
+    }
+
     fun onSyncInspectionsClicked() {
         viewModelScope.launch {
             localSyncCoordinator.coordinateSync(

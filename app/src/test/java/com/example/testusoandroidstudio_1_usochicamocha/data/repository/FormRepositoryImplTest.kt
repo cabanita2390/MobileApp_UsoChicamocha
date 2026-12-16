@@ -338,4 +338,87 @@ class FormRepositoryImplTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    private fun formDePrueba(uuid: String = "rechazo-uuid", timestamp: Long = System.currentTimeMillis()) = Form(
+        localId = 0, serverId = null, UUID = uuid, timestamp = timestamp, machineId = 1L, userId = 1L,
+        hourmeter = "100", leakStatus = "good", brakeStatus = "good", beltsPulleysStatus = "good",
+        tireLanesStatus = "good", carIgnitionStatus = "good", electricalStatus = "good",
+        mechanicalStatus = "good", temperatureStatus = "good", oilStatus = "good", hydraulicStatus = "good",
+        coolantStatus = "good", structuralStatus = "good", expirationDateFireExtinguisher = "2024-12-31",
+        observations = "", greasingAction = "", greasingObservations = "", isUnexpected = false,
+        isSynced = false, isSyncing = false
+    )
+
+    @Test
+    fun syncForm_400_queda_rechazado_y_no_se_reenvia_solo_hasta_reintentar() = runTest {
+        val form = formDePrueba()
+        formDao.insertForm(form.toEntity())
+        coEvery { apiService.syncForm(any()) } returns
+            Response.error(400, """{"message":"La máquina no existe"}""".toResponseBody())
+
+        val result = repository.syncForm(form)
+
+        assertTrue(result.isFailure)
+        val enBd = formDao.getFormByUuid(form.UUID)!!
+        assertTrue(enBd.rechazado)
+        assertEquals("La máquina no existe", enBd.errorServidor)
+        repository.getPendingForms().test {
+            assertTrue("el worker ya no lo toma", awaitItem().none { it.UUID == form.UUID })
+            cancelAndIgnoreRemainingEvents()
+        }
+        repository.getPendingFormsWithStatus().test {
+            val visible = awaitItem().single { it.form.UUID == form.UUID }
+            assertTrue("la pantalla lo sigue mostrando con el motivo", visible.form.rechazado)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        repository.reintentarForm(form.UUID)
+        repository.getPendingForms().test {
+            assertTrue(awaitItem().any { it.UUID == form.UUID })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun syncForm_500_no_lo_rechaza() = runTest {
+        val form = formDePrueba()
+        formDao.insertForm(form.toEntity())
+        coEvery { apiService.syncForm(any()) } returns Response.error(503, "caido".toResponseBody())
+
+        repository.syncForm(form)
+
+        assertEquals(false, formDao.getFormByUuid(form.UUID)!!.rechazado)
+    }
+
+    @Test
+    fun eliminarFormPendiente_borra_el_formulario_y_sus_fotos() = runTest {
+        val form = formDePrueba()
+        formDao.insertForm(form.toEntity())
+        imageDao.insertImages(listOf(ImageEntity(formUUID = form.UUID, localUri = "a.jpg", isSynced = false)))
+
+        repository.eliminarFormPendiente(form.UUID)
+
+        assertEquals(null, formDao.getFormByUuid(form.UUID))
+        repository.getPendingImagesForSync().test {
+            assertTrue(awaitItem().isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun syncForm_envia_la_hora_local_sin_Z() = runTest {
+        // 2026-12-16 07:30 en Bogotá. Antes salía "…T12:30:00.000Z" y el backend lo guardaba como 12:30 (+5 h).
+        val zona = java.time.ZoneId.systemDefault()
+        val millis = java.time.LocalDateTime.of(2026, 12, 16, 7, 30).atZone(zona).toInstant().toEpochMilli()
+        val form = formDePrueba(timestamp = millis)
+        formDao.insertForm(form.toEntity())
+        val enviado = io.mockk.slot<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.FormDto>()
+        coEvery { apiService.syncForm(capture(enviado)) } returns Response.success(FormSyncResponse(id = 1L))
+
+        repository.syncForm(form)
+
+        val fecha = enviado.captured.dateStamp
+        assertTrue("sin zona: $fecha", !fecha.endsWith("Z"))
+        assertTrue(fecha, fecha.startsWith("2026-12-16T07:30"))
+    }
 }

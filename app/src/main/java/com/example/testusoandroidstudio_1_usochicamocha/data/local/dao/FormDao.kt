@@ -50,7 +50,7 @@ interface FormDao {
      * cumplir con el método getPendingForms() de su interfaz. Esta consulta es
      * usada por el SyncDataWorker para obtener los formularios de texto a sincronizar.
      */
-    @Query("SELECT * FROM pending_forms WHERE isSynced = 0 AND isSyncing = 0 AND (propietarioId IS NULL OR propietarioId = (SELECT usuarioId FROM sesion_actual WHERE id = 1)) ORDER BY timestamp DESC")
+    @Query("SELECT * FROM pending_forms WHERE isSynced = 0 AND isSyncing = 0 AND rechazado = 0 AND (propietarioId IS NULL OR propietarioId = (SELECT usuarioId FROM sesion_actual WHERE id = 1)) ORDER BY timestamp DESC")
     fun getPendingFormsFlow(): Flow<List<FormEntity>>
 
     @Query("""
@@ -65,4 +65,15 @@ interface FormDao {
         ORDER BY pf.timestamp DESC
     """)
     fun getPendingFormsWithImageCount(): Flow<List<PendingFormWithImageCount>>
+
+    /** El servidor lo rechazó (4xx permanente): deja de reintentarse solo hasta que el usuario lo reintente. */
+    @Query("UPDATE pending_forms SET isSyncing = 0, rechazado = 1, errorServidor = :motivo WHERE uuid = :uuid")
+    suspend fun marcarRechazado(uuid: String, motivo: String)
+
+    @Query("UPDATE pending_forms SET rechazado = 0, errorServidor = NULL WHERE uuid = :uuid AND isSynced = 0")
+    suspend fun reintentar(uuid: String)
+
+    /** Descartar un formulario que el servidor no aceptó (nunca llegó al servidor). */
+    @Query("DELETE FROM pending_forms WHERE uuid = :uuid AND isSynced = 0")
+    suspend fun eliminarPendiente(uuid: String)
 }

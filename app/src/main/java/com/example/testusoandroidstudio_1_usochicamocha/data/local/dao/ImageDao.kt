@@ -78,5 +78,9 @@ interface ImageDao {
         LIMIT 10
     """)
     fun getPendingImagesForSync(): Flow<List<ImageForSync>>
+
+    /** Las fotos de un formulario descartado: nunca se van a subir (el formulario no llegó al servidor). */
+    @Query("DELETE FROM pending_images WHERE formUUID = :formUuid AND isSynced = 0")
+    suspend fun eliminarDelFormulario(formUuid: String)
 }
 

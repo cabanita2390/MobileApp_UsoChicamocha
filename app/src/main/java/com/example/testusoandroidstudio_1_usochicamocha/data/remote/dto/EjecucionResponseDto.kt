@@ -62,7 +62,11 @@ data class EjecucionResponseDto(
     @SerializedName("motivoRetraso") val motivoRetraso: String? = null,
     @SerializedName("motivoRetrasoDetalle") val motivoRetrasoDetalle: String? = null,
     /** Backend V61: «¿Otro componente crítico?» escrito; null si nada. */
-    @SerializedName("criticoOtro") val criticoOtro: String? = null
+    @SerializedName("criticoOtro") val criticoOtro: String? = null,
+    /** Cita del cronograma que quedó cumplida con esta visita; null si se guardó sin cita. */
+    @SerializedName("programacionId") val programacionId: Long? = null,
+    /** Versión de la visita (backend V66): se devuelve al editar; null en backends anteriores. */
+    @SerializedName("version") val version: Int? = null
 )
 
 data class ItemRefDto(
@@ -240,7 +244,8 @@ fun EjecucionResponseDto.toDomain(): EjecucionDetalle {
         motivoRetrasoId = motivoRetrasoId,
         motivoRetraso = motivoRetraso?.takeIf { it.isNotBlank() },
         motivoRetrasoDetalle = motivoRetrasoDetalle?.takeIf { it.isNotBlank() },
-        criticoOtro = criticoOtro?.takeIf { it.isNotBlank() }
+        criticoOtro = criticoOtro?.takeIf { it.isNotBlank() },
+        version = version
     )
 }
 

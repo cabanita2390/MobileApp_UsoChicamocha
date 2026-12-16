@@ -35,7 +35,10 @@ data class Form(
     val isSynced: Boolean,
     val isSyncing: Boolean,
     /** Presión por llanta en JSON (ver PresionLlantasJson); "" = sin lecturas. */
-    val presionesLlantasJson: String = ""
+    val presionesLlantasJson: String = "",
+    /** El servidor rechazó el registro: no se reintenta solo; [errorServidor] dice por qué. */
+    val rechazado: Boolean = false,
+    val errorServidor: String? = null
 )
 
 /**

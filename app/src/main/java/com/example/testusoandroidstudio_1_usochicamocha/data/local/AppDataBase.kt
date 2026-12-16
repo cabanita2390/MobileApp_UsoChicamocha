@@ -82,7 +82,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.MotivoRetrasoCacheEntity::class
     ],
-    version = 68,
+    version = 70,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1123,6 +1123,43 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_67_68 = object : Migration(67, 68) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `listaRepuestosNombre` TEXT")
+            }
+        }
+
+        /**
+         * Colas de flota (auditoría E2E 2026-12-16). Un registro que el servidor rechaza (4xx permanente) queda
+         * `rechazado` con el motivo y deja de reintentarse solo, como las visitas de subestación (63): antes se
+         * reenviaba para siempre sin avisar. Desde la lista de pendientes se reintenta o se elimina.
+         * Los cambios de aceite llevan además un `uuidCliente` para que un reintento no duplique (backend V64);
+         * los que ya estaban en cola reciben uno nuevo aquí.
+         */
+        val MIGRATION_68_69 = object : Migration(68, 69) {
+            private val NUEVO_UUID = "lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || " +
+                "substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || " +
+                "substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))"
+
+            override fun migrate(database: SupportSQLiteDatabase) {
+                for (tabla in listOf("pending_forms", "vehiculo_inspections", "pending_inspecciones_moto",
+                        "vehiculo_oil_changes", "moto_oil_changes")) {
+                    database.execSQL("ALTER TABLE `$tabla` ADD COLUMN `rechazado` INTEGER NOT NULL DEFAULT 0")
+                    database.execSQL("ALTER TABLE `$tabla` ADD COLUMN `errorServidor` TEXT")
+                }
+                // maintenance_forms ya tenía syncError para el motivo.
+                database.execSQL("ALTER TABLE `maintenance_forms` ADD COLUMN `rechazado` INTEGER NOT NULL DEFAULT 0")
+                for (tabla in listOf("maintenance_forms", "vehiculo_oil_changes", "moto_oil_changes")) {
+                    database.execSQL("ALTER TABLE `$tabla` ADD COLUMN `uuidCliente` TEXT NOT NULL DEFAULT ''")
+                    database.execSQL("UPDATE `$tabla` SET `uuidCliente` = $NUEVO_UUID")
+                }
+            }
+        }
+
+        /**
+         * Aviso de cita no enlazada (auditoría S-04): la visita se envió con cita, el servidor la guardó
+         * pero sin cumplir la cita (ya registrada por otra persona). La Cola la muestra hasta «Entendido».
+         */
+        val MIGRATION_69_70 = object : Migration(69, 70) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `avisoCita` TEXT")
             }
         }
 

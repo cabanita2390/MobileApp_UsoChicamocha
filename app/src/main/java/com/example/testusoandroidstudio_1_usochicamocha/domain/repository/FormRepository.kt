@@ -20,6 +20,10 @@ interface FormRepository {
     fun getPendingForms(): Flow<List<Form>>
     suspend fun saveFormLocally(form: Form, imageUris: List<String>)
     suspend fun syncForm(form: Form): Result<Unit>
+    /** Vuelve a la cola un formulario que el servidor rechazó. */
+    suspend fun reintentarForm(uuid: String)
+    /** Borra un formulario que nunca llegó al servidor, con sus fotos. */
+    suspend fun eliminarFormPendiente(uuid: String)
 
     // --- Operaciones de Imágenes ---
     fun getPendingImagesForSync(): Flow<List<ImageForSync>>

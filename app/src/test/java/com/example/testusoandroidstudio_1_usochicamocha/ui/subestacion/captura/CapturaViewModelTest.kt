@@ -879,7 +879,7 @@ class CapturaViewModelTest {
 
     @Test
     fun `guardarEdicion envia el payload correcto y marca saveCompleted`() = runTest {
-        val detalle = detalleFixture()
+        val detalle = detalleFixture().copy(version = 3)
         var edicionEnviada: EjecucionEdicion? = null
         coEvery { obtenerDetalleEjecucionUseCase(any()) } returns Result.success(detalle)
         coEvery { editarEjecucionUseCase(any(), any()) } answers {
@@ -901,6 +901,8 @@ class CapturaViewModelTest {
         assertEquals("Se corrigió el resultado reportado en campo", edicionEnviada?.motivoEdicion)
         assertEquals(detalle.tipoActividad, edicionEnviada?.tipoActividad)
         assertEquals(detalle.actividadId, edicionEnviada?.actividadId)
+        // S-03: devuelve la versión que leyó para que el servidor no pise la edición de otra persona.
+        assertEquals(3, edicionEnviada?.version)
     }
 
     // ---- MOV-02: registro de cita en edición ----

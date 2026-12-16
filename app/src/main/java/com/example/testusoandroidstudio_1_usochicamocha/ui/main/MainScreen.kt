@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.main
 
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.RechazoServidorAviso
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -134,13 +135,17 @@ fun MainScreen(
                 pendingMachineOilChange = uiState.pendingMachineOilChangeForms,
                 isSyncing = uiState.isSyncingMachineOilChange,
                 onSyncClicked = { viewModel.onSyncMachineOilChangeClicked() },
-                onEditClicked = { id -> onNavigateToMaquinariaCambioAceite(id) }
+                onEditClicked = { id -> onNavigateToMaquinariaCambioAceite(id) },
+                onReintentar = { id -> viewModel.onReintentarMachineOilChange(id) },
+                onEliminar = { id -> viewModel.onEliminarMachineOilChangeRechazado(id) }
             )
 
             PendingFormsCard(
                 pendingForms = uiState.pendingForms,
                 isSyncingForms = uiState.isSyncingForms,
-                onSyncFormsClicked = { viewModel.onSyncFormsClicked() }
+                onSyncFormsClicked = { viewModel.onSyncFormsClicked() },
+                onReintentarForm = { uuid -> viewModel.onReintentarForm(uuid) },
+                onEliminarForm = { uuid -> viewModel.onEliminarFormRechazado(uuid) }
             )
 
             SyncActionsCard(
@@ -215,7 +220,9 @@ fun SyncActionsCard(
 fun PendingFormsCard(
     pendingForms: List<PendingFormStatus>, // Modificado para recibir la nueva clase
     isSyncingForms: Boolean,
-    onSyncFormsClicked: () -> Unit
+    onSyncFormsClicked: () -> Unit,
+    onReintentarForm: (String) -> Unit = {},
+    onEliminarForm: (String) -> Unit = {}
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -250,7 +257,11 @@ fun PendingFormsCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     pendingForms.forEach { formStatus ->
-                        PendingFormItem(formStatus = formStatus) // Modificado
+                        PendingFormItem(
+                            formStatus = formStatus,
+                            onReintentar = { onReintentarForm(formStatus.form.UUID) },
+                            onEliminar = { onEliminarForm(formStatus.form.UUID) }
+                        )
                         Divider()
                     }
                 }
@@ -294,7 +305,9 @@ fun PendingMachineOilChangeCard(
     pendingMachineOilChange: List<MachineOilChangeForm>,
     isSyncing: Boolean,
     onSyncClicked: () -> Unit,
-    onEditClicked: (Int) -> Unit
+    onEditClicked: (Int) -> Unit,
+    onReintentar: (Int) -> Unit = {},
+    onEliminar: (Int) -> Unit = {}
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -330,7 +343,9 @@ fun PendingMachineOilChangeCard(
                     pendingMachineOilChange.forEach { machineOilChange ->
                         PendingMachineOilChangeItem(
                             machineOilChange = machineOilChange,
-                            onEditClicked = onEditClicked
+                            onEditClicked = onEditClicked,
+                            onReintentar = { onReintentar(machineOilChange.id) },
+                            onEliminar = { onEliminar(machineOilChange.id) }
                         )
                         Divider()
                     }
@@ -343,7 +358,9 @@ fun PendingMachineOilChangeCard(
 @Composable
 fun PendingMachineOilChangeItem(
     machineOilChange: MachineOilChangeForm,
-    onEditClicked: (Int) -> Unit
+    onEditClicked: (Int) -> Unit,
+    onReintentar: () -> Unit = {},
+    onEliminar: () -> Unit = {}
 ) {
     val sdf = SimpleDateFormat("HH:mm - dd/MM/yyyy", Locale.getDefault())
     val formattedDate = sdf.format(Date(machineOilChange.dateTime))
@@ -371,7 +388,14 @@ fun PendingMachineOilChangeItem(
                 }
             }
 
-            if (machineOilChange.syncError != null) {
+            if (machineOilChange.rechazado) {
+                RechazoServidorAviso(
+                    motivo = machineOilChange.syncError,
+                    que = "el cambio de aceite (${machineOilChange.type})",
+                    onReintentar = onReintentar,
+                    onEliminar = onEliminar
+                )
+            } else if (machineOilChange.syncError != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(
@@ -395,7 +419,11 @@ fun PendingMachineOilChangeItem(
 
 // MODIFICADO: El Composable ahora recibe el objeto de estado completo
 @Composable
-fun PendingFormItem(formStatus: PendingFormStatus) {
+fun PendingFormItem(
+    formStatus: PendingFormStatus,
+    onReintentar: () -> Unit = {},
+    onEliminar: () -> Unit = {}
+) {
     val sdf = SimpleDateFormat("HH:mm - dd/MM/yyyy", Locale.getDefault())
     val formattedDate = sdf.format(Date(formStatus.form.timestamp))
     val formType = if (formStatus.form.isUnexpected) "Imprevisto" else "Inspección"
@@ -448,6 +476,14 @@ fun PendingFormItem(formStatus: PendingFormStatus) {
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
+        }
+        if (formStatus.form.rechazado && !formStatus.form.isSynced) {
+            RechazoServidorAviso(
+                motivo = formStatus.form.errorServidor,
+                que = "este formulario y sus fotos",
+                onReintentar = onReintentar,
+                onEliminar = onEliminar
+            )
         }
     }
 }

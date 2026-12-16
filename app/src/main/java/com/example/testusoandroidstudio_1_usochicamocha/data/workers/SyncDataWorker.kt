@@ -34,6 +34,8 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestaci
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.vehiculo.GetPendingVehiculoInspectionsUseCase
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.vehiculo.SyncVehiculoInspectionUseCase
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.vehiculo.SyncVehiclesCatalogUseCase
+import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.MotoOilChangeRepository
+import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.VehiculoOilChangeRepository
 import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.VehiculoInspectionRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -71,7 +73,9 @@ class SyncDataWorker @AssistedInject constructor(
     private val sincronizarEjecucionesNoProgramadasAnioUseCase: SincronizarEjecucionesNoProgramadasAnioUseCase,
     private val liberadorLocks: LiberadorLocksHuerfanos,
     private val propietarioColas: PropietarioColas,
-    private val sincronizarPerfilesLlantasUseCase: SincronizarPerfilesLlantasUseCase
+    private val sincronizarPerfilesLlantasUseCase: SincronizarPerfilesLlantasUseCase,
+    private val vehiculoOilChangeRepository: VehiculoOilChangeRepository,
+    private val motoOilChangeRepository: MotoOilChangeRepository
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -175,7 +179,8 @@ class SyncDataWorker @AssistedInject constructor(
                 Log.d("SyncDataWorker", "🔧 [$workId] Processing machineOilChange...")
                 try {
                     pendingMachineOilChange = withTimeout(30000) {
-                        getPendingMachineOilChangeFormsUseCase().first()
+                        // La misma consulta alimenta la pantalla: los rechazados se ven allí, pero no se reenvían solos.
+                        getPendingMachineOilChangeFormsUseCase().first().filter { !it.rechazado }
                     }
                     Log.d("SyncDataWorker", "🛠️ [$workId] Found ${pendingMachineOilChange.size} pending machineOilChange forms to sync")
                     
@@ -242,6 +247,14 @@ class SyncDataWorker @AssistedInject constructor(
                     totalErrors++
                     Log.e("SyncDataWorker", "❌ [$workId] Error al obtener inspecciones moto pendientes", e)
                 }
+                // Cambios de aceite de moto en cola: antes solo salían si el usuario abría la pantalla de motos.
+                try {
+                    val r = withTimeout(60000) { motoOilChangeRepository.syncPending() }
+                    if (r.isFailure) totalErrors++
+                } catch (e: Exception) {
+                    totalErrors++
+                    Log.e("SyncDataWorker", "❌ [$workId] Error sincronizando cambios de aceite de moto", e)
+                }
             }
 
             // 4. INSPECCIONES DE VEHÍCULOS
@@ -278,6 +291,15 @@ class SyncDataWorker @AssistedInject constructor(
                 } catch (e: Exception) {
                     totalErrors++
                     Log.e("SyncDataWorker", "❌ [$workId] Error fetching vehicle inspections", e)
+                }
+                // Después de las inspecciones: una inspección que trae cambio de aceite y no pudo enviarlo
+                // lo deja en esta cola (VehiculoInspectionRepositoryImpl.syncVehicleOilIfNeeded).
+                try {
+                    val r = withTimeout(60000) { vehiculoOilChangeRepository.syncPending() }
+                    if (r.isFailure) totalErrors++
+                } catch (e: Exception) {
+                    totalErrors++
+                    Log.e("SyncDataWorker", "❌ [$workId] Error sincronizando cambios de aceite de vehículo", e)
                 }
             }
 

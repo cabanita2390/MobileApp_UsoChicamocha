@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.pendientes
 
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.mensajeParaUsuario
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -137,7 +138,7 @@ class PendientesViewModel @Inject constructor(
                 .onSuccess { detalle ->
                     if (detalle != null) onResuelto(detalle.id) else onError("Aún no hay un registro para esta cita.")
                 }
-                .onFailure { e -> onError(e.message ?: "No se pudo abrir el detalle.") }
+                .onFailure { e -> onError(mensajeParaUsuario(e, "No se pudo abrir el detalle.")) }
         }
     }
 

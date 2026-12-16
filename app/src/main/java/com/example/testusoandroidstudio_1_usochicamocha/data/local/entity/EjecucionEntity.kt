@@ -61,7 +61,12 @@ data class EjecucionEntity(
     val motivoRetrasoId: Long? = null,
     val motivoRetrasoDetalle: String? = null,
     /** «¿Otro componente crítico?» escrito (backend V61, Room 66); null = nada. */
-    val criticoOtro: String? = null
+    val criticoOtro: String? = null,
+    /**
+     * Room 70 (auditoría S-04): el servidor guardó la visita pero NO la enlazó a la cita (ya la había
+     * registrado otra persona o no coincidía). Queda en la Cola con este aviso hasta «Entendido».
+     */
+    val avisoCita: String? = null
 )
 
 private val gsonMarcas = com.google.gson.Gson()
@@ -154,6 +159,7 @@ fun EjecucionEntity.toDomain(): Ejecucion {
         rechazado = rechazado,
         motivoRetrasoId = motivoRetrasoId,
         motivoRetrasoDetalle = motivoRetrasoDetalle,
-        criticoOtro = criticoOtro
+        criticoOtro = criticoOtro,
+        avisoCita = avisoCita
     )
 }

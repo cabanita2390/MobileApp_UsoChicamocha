@@ -92,6 +92,11 @@ class ColaViewModel @Inject constructor(
         viewModelScope.launch { registrosRechazadosUseCase.descartar(ejecucionUuid) }
     }
 
+    /** «Entendido» en el aviso de una visita que se guardó sin la cita: sale de la Cola. */
+    fun quitarAvisoCita(ejecucionUuid: String) {
+        viewModelScope.launch { registrosRechazadosUseCase.quitarAvisoCita(ejecucionUuid) }
+    }
+
     fun sincronizarAhora() {
         viewModelScope.launch {
             localSyncCoordinator.coordinateSync(

@@ -12,7 +12,8 @@ data class MachineDto(
     val model: String?,
     @SerializedName("name")  // Clave JSON del backend
     val name: String?,
-    @SerializedName("num_engine") // Clave JSON del backend
+    // El backend lo envía como numEngine (MachineResponse); con "num_engine" llegaba siempre nulo (auditoría H-13).
+    @SerializedName("numEngine")
     val engineNumber: String?,
     @SerializedName("numInterIdentification") // Clave JSON del backend
     val internalIdentificationNumber: String?,
@@ -25,11 +26,12 @@ data class MachineDto(
 fun MachineDto.toEntity(): MachineEntity {
     return MachineEntity(
         id = id,
-        name = name ?: "Default Name", // O manejar el nulo como prefieras
-        brand = brand ?: "Default Brand",
-        model = model ?: "Default Model",
-        engineNumber = engineNumber ?: "Default Engine No.",
-        internalIdentificationNumber = internalIdentificationNumber ?: "Default ID No.",
+        // Sin valores inventados: lo que el servidor no tiene queda vacío y no se muestra.
+        name = name.orEmpty(),
+        brand = brand.orEmpty(),
+        model = model.orEmpty(),
+        engineNumber = engineNumber.orEmpty(),
+        internalIdentificationNumber = internalIdentificationNumber.orEmpty(),
         runtExpirationDate = runtExpirationDate, // Puede ser nulo
         soatExpirationDate = soatExpirationDate  // Puede ser nulo
     )

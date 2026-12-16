@@ -1,5 +1,10 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.repository
 
+import com.example.testusoandroidstudio_1_usochicamocha.util.ServiceDateTime
+import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.VehiculoOilChangeEntity
+import com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.VehiculoOilChangeDao
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.motivoRechazoServidor
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.esRechazoPermanente
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.PresionLlantasJson
 import android.util.Log
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.DocumentoVehiculoDao
@@ -16,14 +21,14 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.remote.request.Vehi
 import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.VehiculoInspectionRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import java.time.LocalDateTime
 import javax.inject.Inject
 
 class VehiculoInspectionRepositoryImpl @Inject constructor(
     private val vehiculoInspectionDao: VehiculoInspectionDao,
     private val vehiculoDao: VehiculoDao,
     private val documentoVehiculoDao: DocumentoVehiculoDao,
-    private val apiService: ApiService
+    private val apiService: ApiService,
+    private val vehiculoOilChangeDao: VehiculoOilChangeDao
 ) : VehiculoInspectionRepository {
 
     companion object {
@@ -69,7 +74,15 @@ class VehiculoInspectionRepositoryImpl @Inject constructor(
                 Result.success(Unit)
             } else {
                 vehiculoInspectionDao.markAsNotSyncing(inspection.UUID)
-                val errorMsg = "Error ${response.code()} syncing inspection ${inspection.UUID}"
+                val codigo = response.code()
+                if (esRechazoPermanente(codigo)) {
+                    // Datos que el servidor no acepta: queda rechazada con el motivo y deja de reenviarse sola.
+                    val motivo = motivoRechazoServidor(response.errorBody()?.string(), codigo)
+                    vehiculoInspectionDao.marcarRechazada(inspection.UUID, motivo)
+                    Log.e(TAG, "⛔ Inspección ${inspection.UUID} rechazada por el servidor ($codigo): $motivo")
+                    return Result.failure(Exception(motivo))
+                }
+                val errorMsg = "Error $codigo syncing inspection ${inspection.UUID}"
                 Log.e(TAG, "❌ $errorMsg")
                 Result.failure(Exception(errorMsg))
             }
@@ -79,6 +92,10 @@ class VehiculoInspectionRepositoryImpl @Inject constructor(
             Result.failure(e)
         }
     }
+
+    override suspend fun reintentarInspeccion(uuid: String) = vehiculoInspectionDao.reintentar(uuid)
+
+    override suspend fun eliminarInspeccionPendiente(uuid: String) = vehiculoInspectionDao.eliminarPendiente(uuid)
 
     override fun getAllInspectionsFlow(): Flow<List<VehiculoInspectionEntity>> {
         return vehiculoInspectionDao.getAllInspectionsFlow()
@@ -221,25 +238,58 @@ class VehiculoInspectionRepositoryImpl @Inject constructor(
             Log.w(TAG, "⚠️ Cambio de aceite marcado pero faltan datos (marca/intervalo/tipo). Se omite POST oil-change.")
             return
         }
-        try {
-            val req = VehicleOilChangeRequest(
+        // UUID fijo por inspección: si este envío llegó pero la respuesta se perdió, el reenvío desde la
+        // cola no crea un segundo cambio (backend V64).
+        val uuidCambio = uuidCambioAceiteDe(inspection.UUID)
+        val req = VehicleOilChangeRequest(
+            placa = inspection.placaVehiculo,
+            dateStamp = ServiceDateTime.toBackendLocal(inspection.timestamp),
+            oilType = inspection.oilType.trim(),
+            brandId = brandId,
+            quantity = inspection.oilQuantity,
+            kmAtChange = inspection.kilometrajeReportado,
+            intervalKm = interval,
+            airFilterChanged = inspection.oilAirFilterChanged,
+            uuidCliente = uuidCambio,
+        )
+        // Antes, si este envío fallaba (sin señal, error del servidor) el cambio de aceite se perdía: la
+        // inspección ya quedaba sincronizada y nadie lo reenviaba. Ahora pasa a la cola de cambios de
+        // aceite del vehículo, que lo reintenta o lo muestra como rechazado.
+        val rechazo: String? = try {
+            val oilResp = apiService.registerVehicleOilChange(req)
+            when {
+                oilResp.isSuccessful -> {
+                    Log.d(TAG, "✅ Cambio de aceite registrado para ${inspection.placaVehiculo}")
+                    return
+                }
+                esRechazoPermanente(oilResp.code()) -> motivoRechazoServidor(oilResp.errorBody()?.string(), oilResp.code())
+                else -> null
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ Excepción al registrar cambio de aceite; queda en la cola", e)
+            null
+        }
+        vehiculoOilChangeDao.insert(
+            VehiculoOilChangeEntity(
                 placa = inspection.placaVehiculo,
-                dateStamp = LocalDateTime.now().toString(),
+                timestamp = inspection.timestamp,
                 oilType = inspection.oilType.trim(),
-                brandId = brandId,
+                oilBrandId = brandId,
+                oilBrandName = "",
                 quantity = inspection.oilQuantity,
                 kmAtChange = inspection.kilometrajeReportado,
                 intervalKm = interval,
                 airFilterChanged = inspection.oilAirFilterChanged,
+                propietarioId = inspection.propietarioId,
+                uuidCliente = uuidCambio,
+                rechazado = rechazo != null,
+                errorServidor = rechazo,
             )
-            val oilResp = apiService.registerVehicleOilChange(req)
-            if (oilResp.isSuccessful) {
-                Log.d(TAG, "✅ Cambio de aceite registrado para ${inspection.placaVehiculo}")
-            } else {
-                Log.e(TAG, "❌ Error POST oil-change: ${oilResp.code()} ${oilResp.message()}")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "❌ Excepción al registrar cambio de aceite", e)
-        }
+        )
+        Log.w(TAG, "⚠️ Cambio de aceite de ${inspection.placaVehiculo} pasa a la cola" + (rechazo?.let { " (rechazado: $it)" } ?: ""))
     }
 }
+
+/** UUID del cambio de aceite que viene dentro de una inspección de vehículo: siempre el mismo para esa inspección. */
+internal fun uuidCambioAceiteDe(uuidInspeccion: String): String =
+    java.util.UUID.nameUUIDFromBytes("cambio-aceite:$uuidInspeccion".toByteArray()).toString()

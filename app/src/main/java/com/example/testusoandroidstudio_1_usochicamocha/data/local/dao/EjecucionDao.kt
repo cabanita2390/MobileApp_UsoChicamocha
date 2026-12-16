@@ -35,8 +35,12 @@ interface EjecucionDao {
     @Query("SELECT * FROM pending_mant_ejecucion WHERE uuidCliente = :uuid")
     fun getByUuidFlow(uuid: String): Flow<EjecucionEntity?>
 
-    @Query("UPDATE pending_mant_ejecucion SET isSynced = 1, serverId = :serverId, isSyncing = 0 WHERE uuidCliente = :uuid")
-    suspend fun markAsSynced(uuid: String, serverId: Long)
+    @Query("UPDATE pending_mant_ejecucion SET isSynced = 1, serverId = :serverId, isSyncing = 0, avisoCita = :avisoCita WHERE uuidCliente = :uuid")
+    suspend fun markAsSynced(uuid: String, serverId: Long, avisoCita: String? = null)
+
+    /** El técnico leyó el aviso de la cita («Entendido»): la visita ya enviada sale de la Cola. */
+    @Query("UPDATE pending_mant_ejecucion SET avisoCita = NULL WHERE uuidCliente = :uuid")
+    suspend fun quitarAvisoCita(uuid: String)
 
     /**
      * ATOMIC LOCK: 1 si obtuvo el lock, 0 si ya estaba siendo sincronizado. Mismo
@@ -121,6 +125,7 @@ interface EjecucionDao {
         FROM pending_mant_ejecucion e
         WHERE e.descartado = 0
           AND (e.isSynced = 0
+           OR e.avisoCita IS NOT NULL
            OR EXISTS (SELECT 1 FROM pending_images i WHERE i.ejecucionUUID = e.uuidCliente AND i.isSynced = 0))
         ORDER BY e.fecha DESC
     """)

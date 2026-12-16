@@ -12,4 +12,6 @@ data class VehicleOilChangeRequest(
     val kmAtChange: Int,
     val intervalKm: Int,
     val airFilterChanged: Boolean?,
+    /** Reintentos sin duplicar (backend V64). */
+    val uuidCliente: String? = null,
 )
