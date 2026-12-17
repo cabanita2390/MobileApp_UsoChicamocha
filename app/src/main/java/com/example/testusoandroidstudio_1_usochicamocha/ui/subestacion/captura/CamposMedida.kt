@@ -82,7 +82,11 @@ internal fun CamposMedidas(
 /** Número con su unidad. Con negativos permitidos se usa el teclado completo: el numérico no siempre trae el «-». */
 @Composable
 private fun CampoNumero(m: MedidaCatalogo, valor: String, lectura: LecturaMedida, onChange: (String) -> Unit) {
-    val aviso = (lectura as? LecturaMedida.Invalida)?.aviso
+    val error = (lectura as? LecturaMedida.Invalida)?.aviso
+    // Fuera del rango: se guarda igual, solo avisa (ámbar, no rojo).
+    val advertencia = (lectura as? LecturaMedida.Valida)?.aviso
+    val aviso = error ?: advertencia
+    val colorAviso = if (error != null) SubestacionColors.Red else SubestacionColors.Amber
     val admiteNegativos = m.minimo == null || m.minimo.signum() < 0
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(m.nombre, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
@@ -91,8 +95,8 @@ private fun CampoNumero(m: MedidaCatalogo, valor: String, lectura: LecturaMedida
             onValueChange = onChange,
             placeholder = { Text(textoRango(m)?.let { "Ej. dentro de $it" } ?: "Escribe el número") },
             suffix = m.unidad?.let { u -> { Text(u, color = SubestacionColors.TextTertiary) } },
-            isError = aviso != null,
-            supportingText = aviso?.let { a -> { Text(a, color = SubestacionColors.Red, fontWeight = FontWeight.SemiBold) } },
+            isError = error != null,
+            supportingText = aviso?.let { a -> { Text(a, color = colorAviso, fontWeight = FontWeight.SemiBold) } },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 keyboardType = when {
@@ -103,8 +107,8 @@ private fun CampoNumero(m: MedidaCatalogo, valor: String, lectura: LecturaMedida
             ),
             shape = SubestacionShapes.Input,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = SubestacionColors.Purple,
-                unfocusedBorderColor = SubestacionColors.PurpleBorder,
+                focusedBorderColor = if (advertencia != null) SubestacionColors.Amber else SubestacionColors.Purple,
+                unfocusedBorderColor = if (advertencia != null) SubestacionColors.Amber else SubestacionColors.PurpleBorder,
                 errorBorderColor = SubestacionColors.Red
             ),
             modifier = Modifier.fillMaxWidth()

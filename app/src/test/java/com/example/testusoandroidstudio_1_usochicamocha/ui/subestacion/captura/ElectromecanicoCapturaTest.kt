@@ -227,7 +227,11 @@ class ElectromecanicoCapturaTest {
             minimo = java.math.BigDecimal.ONE, maximo = java.math.BigDecimal(20), entero = true
         )
         assertTrue(leerMedida(longitud, "111") is LecturaMedida.Valida)
-        assertTrue(leerMedida(longitud, "121") is LecturaMedida.Invalida)
+        assertEquals(
+            "Fuera del rango (0 a 120 cm). ¿Lo escribiste en otra unidad? Si está bien, se guarda igual.",
+            (leerMedida(longitud, "121") as LecturaMedida.Valida).aviso
+        )
+        assertEquals(null, (leerMedida(longitud, "111") as LecturaMedida.Valida).aviso)
         assertTrue(leerMedida(anillos, "5") is LecturaMedida.Valida)
         assertTrue(leerMedida(anillos, "5,5") is LecturaMedida.Invalida)
     }

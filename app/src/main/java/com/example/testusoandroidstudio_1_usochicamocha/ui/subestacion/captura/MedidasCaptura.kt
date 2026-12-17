@@ -10,10 +10,13 @@ import java.math.BigDecimal
  * vacío es «no se midió». Funciones puras, para probarlas sin la pantalla.
  */
 
-/** Lo escrito en una medida: vacío (no se midió), un valor listo para enviar, o lo que no cuadra. */
+/**
+ * Lo escrito en una medida: vacío (no se midió), un valor listo para enviar, o lo que no cuadra. Un número fuera
+ * del rango es válido con [Valida.aviso]: se envía y se guarda igual, el rango solo avisa (QA 2026-12-17).
+ */
 sealed class LecturaMedida {
     object Vacia : LecturaMedida()
-    data class Valida(val valor: String) : LecturaMedida()
+    data class Valida(val valor: String, val aviso: String? = null) : LecturaMedida()
     data class Invalida(val aviso: String) : LecturaMedida()
 }
 
@@ -55,8 +58,8 @@ internal fun textoRango(m: MedidaCatalogo): String? {
 }
 
 /**
- * Valida y normaliza lo escrito, con las mismas reglas del backend: número (acepta coma) dentro del rango y
- * entero si lo pide; Sí / No; o una de las opciones (sin importar mayúsculas). El aviso es para el operario.
+ * Valida y normaliza lo escrito, con las mismas reglas del backend: número (acepta coma), entero si lo pide
+ * (fuera del rango vale, con aviso); Sí / No; o una de las opciones (sin importar mayúsculas). El aviso es para el operario.
  */
 internal fun leerMedida(m: MedidaCatalogo, escrito: String?): LecturaMedida {
     val v = escrito?.trim().orEmpty()
@@ -68,9 +71,11 @@ internal fun leerMedida(m: MedidaCatalogo, escrito: String?): LecturaMedida {
             when {
                 m.entero && n.stripTrailingZeros().scale() > 0 -> LecturaMedida.Invalida("Debe ser un número entero, sin decimales")
                 (m.minimo != null && n < m.minimo) || (m.maximo != null && n > m.maximo) ->
-                    LecturaMedida.Invalida(
-                        "Va de ${textoRango(m) ?: "—"}" +
-                            if (m.unidad != null) ". ¿Lo escribiste en otra unidad?" else ""
+                    LecturaMedida.Valida(
+                        textoNumero(n),
+                        aviso = "Fuera del rango (${textoRango(m) ?: "—"})." +
+                            (if (m.unidad != null) " ¿Lo escribiste en otra unidad?" else "") +
+                            " Si está bien, se guarda igual."
                     )
                 else -> LecturaMedida.Valida(textoNumero(n))
             }

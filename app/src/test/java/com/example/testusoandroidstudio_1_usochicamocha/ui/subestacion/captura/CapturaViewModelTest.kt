@@ -2173,12 +2173,15 @@ class CapturaViewModelTest {
         assertEquals(listOf(medDesalineacion, medPataCoja, medResultado), viewModel.uiState.value.medidasDe(alineacion))
         assertTrue("Todas opcionales: sin medir se puede seguir", viewModel.esPasoValido(3))
 
-        // Fuera de rango (¿lo escribió en cm?): aviso y no deja seguir.
+        // Fuera de rango (¿lo escribió en cm?): avisa, pero deja seguir y se envía igual.
         viewModel.onMedidaChange(alineacion, medDesalineacion.id, "15")
         var s = viewModel.uiState.value
-        assertTrue(s.lecturaMedida(alineacion, medDesalineacion) is LecturaMedida.Invalida)
-        assertEquals(listOf(alineacion to medDesalineacion), s.medidasConError)
-        assertFalse(viewModel.esPasoValido(3))
+        val fuera = s.lecturaMedida(alineacion, medDesalineacion) as LecturaMedida.Valida
+        assertEquals("15", fuera.valor)
+        assertTrue(fuera.aviso!!.contains("-10 a 10 mm"))
+        assertTrue(s.medidasConError.isEmpty())
+        assertTrue(viewModel.esPasoValido(3))
+        assertEquals(listOf(com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor(medDesalineacion.id, "15")), s.medidasAEnviar(alineacion))
         // Con coma del teclado en español y negativo: vale.
         viewModel.onMedidaChange(alineacion, medDesalineacion.id, "-0,120")
         assertEquals(LecturaMedida.Valida("-0.12"), viewModel.uiState.value.lecturaMedida(alineacion, medDesalineacion))
@@ -2480,7 +2483,8 @@ class CapturaViewModelTest {
         assertEquals(LecturaMedida.Vacia, leerMedida(medDesalineacion, "  "))
         assertEquals(LecturaMedida.Valida("0.12"), leerMedida(medDesalineacion, "0,120"))
         assertEquals(LecturaMedida.Valida("10"), leerMedida(medDesalineacion, "10.0"))
-        assertTrue(leerMedida(medDesalineacion, "-10.01") is LecturaMedida.Invalida)
+        assertEquals("-10.01", (leerMedida(medDesalineacion, "-10.01") as LecturaMedida.Valida).valor)
+        assertTrue((leerMedida(medDesalineacion, "-10.01") as LecturaMedida.Valida).aviso != null)
         assertTrue(leerMedida(medDesalineacion, "1,2,3") is LecturaMedida.Invalida)
         assertEquals(LecturaMedida.Valida("SI"), leerMedida(medPataCoja, "Sí"))
         assertEquals(LecturaMedida.Valida("Aceptable con observación"), leerMedida(medResultado, "aceptable con OBSERVACION"))

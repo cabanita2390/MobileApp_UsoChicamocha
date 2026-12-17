@@ -468,7 +468,7 @@ data class CapturaUiState(
     val faltaPasoPropio: Boolean
         get() = elementosPasoPropio.any { (g, e) -> g.marca(e.id).let { it !in elementosMarcados && it !in pasoPropioNo } }
 
-    /** Medidas escritas que no cuadran (fuera de rango, no es entero…): el botón no deja seguir hasta corregirlas o borrarlas. */
+    /** Medidas escritas que no cuadran (no es número, no es entero…): el botón no deja seguir hasta corregirlas o borrarlas. Fuera de rango sí deja: solo avisa. */
     val medidasConError: List<Pair<MarcaElemento, MedidaCatalogo>>
         get() = marcasValidas.flatMap { marca ->
             medidasDe(marca).filter { lecturaMedida(marca, it) is LecturaMedida.Invalida }.map { marca to it }
