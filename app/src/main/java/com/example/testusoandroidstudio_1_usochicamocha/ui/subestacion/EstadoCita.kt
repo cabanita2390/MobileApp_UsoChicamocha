@@ -81,6 +81,26 @@ fun etiquetaDeEstado(estado: EstadoCita): String = when (estado) {
 /** Título de la sección de las citas sin mes (backend V62). */
 const val TITULO_CUANDO_SE_PUEDA = "Cuando se pueda · año en curso"
 
+/** En el Cronograma dice el año que se está viendo: «Cuando se pueda · 2026». */
+fun tituloCuandoSePueda(anio: Int): String = "Cuando se pueda · $anio"
+
+/** «1 pendiente, 1 hecha»: cómo van las citas sin mes, para leerlo sin abrir el grupo. */
+fun resumenCuandoSePueda(estados: List<EstadoCita>): String {
+    val hechas = estados.count { it == EstadoCita.EJECUTADA }
+    val pendientes = estados.size - hechas
+    return listOfNotNull(
+        "$pendientes ${if (pendientes == 1) "pendiente" else "pendientes"}".takeIf { pendientes > 0 },
+        "$hechas ${if (hechas == 1) "hecha" else "hechas"}".takeIf { hechas > 0 }
+    ).joinToString(", ")
+}
+
+/** «Ejecutada el 03/09» si se sabe la fecha de la visita; si no, el mes de la cita (el cronograma no trae la fecha). */
+fun textoEjecutada(cita: CitaProgramada): String =
+    cita.fechaEjecucion?.let { f -> runCatching { LocalDate.parse(f.take(10)).format(DD_MM) }.getOrNull() }?.let { "Ejecutada el $it" }
+        ?: "Ejecutada en ${cita.mes?.let { nombreMes(it).lowercase() } ?: "el año"}"
+
+private val DD_MM = java.time.format.DateTimeFormatter.ofPattern("dd/MM")
+
 /** Lo que se ve de una cita en su tarjeta: el mes, o hasta cuándo si es sin mes. */
 fun periodoDeCita(cita: CitaProgramada): String = cita.mes?.let { "$it/${cita.anio}" } ?: "Hasta el 31/12/${cita.anio}"
 

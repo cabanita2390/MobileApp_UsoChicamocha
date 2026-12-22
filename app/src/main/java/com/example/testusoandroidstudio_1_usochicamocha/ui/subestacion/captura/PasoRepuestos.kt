@@ -41,7 +41,10 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.Sub
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionShapes
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionType
 
-/** Una opción marcada, en una línea («Terminal de ojo 4/0 · 2 unidades»). */
+/**
+ * Una opción marcada, en una línea («Terminal de ojo 4/0 · 2 unidades»). Con «Los dos», la cantidad de cada equipo:
+ * «Rodamiento 6311 · 2 unidades en cada uno (4 en total)».
+ */
 internal fun resumenEleccion(parte: ParteMarcada, eleccion: EleccionRepuesto?): String? {
     if (eleccion == null || !eleccion.elegido) return null
     val nombre = when {
@@ -49,7 +52,10 @@ internal fun resumenEleccion(parte: ParteMarcada, eleccion: EleccionRepuesto?): 
         eleccion.esOtro -> eleccion.otro?.trim()?.ifEmpty { "Otro: falta escribirlo" } ?: "Otro"
         else -> parte.repuestos.firstOrNull { it.id == eleccion.repuestoId }?.nombre ?: eleccion.nombreConocido ?: "Repuesto"
     }
-    return "$nombre · ${cantidadTexto(eleccion.cantidad, unidadDe(parte, eleccion))}"
+    val unidad = unidadDe(parte, eleccion)
+    val cantidad = if (parte.enLosDos(eleccion)) textoCantidadEnLosDos(eleccion.cantidad, eleccion.cantidadBomba, unidad)
+        else cantidadTexto(eleccion.cantidad, unidad)
+    return "$nombre · $cantidad"
 }
 
 /** Lo marcado en una parte, en una línea («Se cambió completo · 3 unidades · Fusible NH · 1 unidad»); null si nada. */
@@ -61,20 +67,32 @@ private fun unidadDe(parte: ParteMarcada, eleccion: EleccionRepuesto) =
         ?: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo.UNIDAD_POR_DEFECTO
 
 /**
- * Paso «Repuestos» (hoja de vida): «¿Cambiaste algún repuesto?» Sí / No; con Sí, las partes que marcó
- * en el paso anterior agrupadas por equipo: toca la parte → el repuesto → cuántos. Sin escribir, salvo
- * «Otro». Después, las horas del horómetro de los equipos que lo tienen (opcionales).
+ * Paso «Repuestos» (hoja de vida): primero las horas del horómetro de los equipos que lo tienen (opcionales),
+ * que sirven para decir cuándo toca el próximo cambio. Después «¿Cambiaste algún repuesto?» Sí / No; con Sí, las
+ * partes que marcó antes, agrupadas por equipo: toca la parte → el repuesto → cuántos. Sin escribir, salvo «Otro».
  */
 @Composable
 internal fun PasoRepuestos(uiState: CapturaUiState, viewModel: CapturaViewModel) {
-    val partes = uiState.partesMarcadas
+    val partes = uiState.partesDeRepuestos
     val equiposHoras = uiState.equiposConHoras
     val nRepuestos = uiState.repuestosAEnviar.size
 
     LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (equiposHoras.isNotEmpty()) {
+            item {
+                EncabezadoPregunta(
+                    1, "Horas de funcionamiento", "El número del horómetro · si no lo ves, déjalo vacío",
+                    uiState.lecturasAEnviar.size, obligatorio = false
+                )
+            }
+            equiposHoras.forEach { equipo ->
+                item(key = "horas_${equipo.id}") { CampoHoras(uiState, viewModel, equipo) }
+            }
+            item { Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(1.dp).background(SubestacionColors.PurpleBorderLight)) }
+        }
         item {
             EncabezadoPregunta(
-                1, "¿Cambiaste algún repuesto?", "Un toque si no cambiaste nada",
+                if (equiposHoras.isNotEmpty()) 2 else 1, "¿Cambiaste algún repuesto?", "Un toque si no cambiaste nada",
                 if (uiState.cambioRepuestos != null) 1 else 0, obligatorio = true
             )
         }
@@ -90,8 +108,8 @@ internal fun PasoRepuestos(uiState: CapturaUiState, viewModel: CapturaViewModel)
                 Column(Modifier.padding(top = 6.dp)) {
                     Text("Toca la parte donde lo cambiaste", color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                     Text(
-                        if (nRepuestos == 0) "Son las que marcaste en el paso anterior"
-                        else "Son las que marcaste en el paso anterior · $nRepuestos ${if (nRepuestos == 1) "repuesto" else "repuestos"}",
+                        if (nRepuestos == 0) "Son las que marcaste en «¿Qué se intervino?»"
+                        else "Son las que marcaste en «¿Qué se intervino?» · $nRepuestos ${if (nRepuestos == 1) "repuesto" else "repuestos"}",
                         color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp
                     )
                 }
@@ -99,7 +117,7 @@ internal fun PasoRepuestos(uiState: CapturaUiState, viewModel: CapturaViewModel)
             if (partes.isEmpty()) {
                 item {
                     SubestacionType.Hint(
-                        "No marcaste ninguna parte en el paso anterior. Vuelve con «Atrás» y marca dónde lo cambiaste.",
+                        "No marcaste ninguna parte en «¿Qué se intervino?». Vuelve y marca dónde lo cambiaste.",
                         color = SubestacionColors.Red
                     )
                 }
@@ -107,27 +125,18 @@ internal fun PasoRepuestos(uiState: CapturaUiState, viewModel: CapturaViewModel)
             val grupos = partes.groupBy { it.grupo }
             grupos.forEach { (grupo, delGrupo) ->
                 // Con un solo grupo no hace falta título (ya se sabe de qué equipo es).
-                if (grupos.size > 1 || grupo.elegido) {
-                    item(key = "rep_titulo_${grupo.conjunto.id}_${grupo.equipoId ?: 0}") { TituloConjunto(grupo.conjunto, grupo.titulo) }
+                if (grupos.size > 1 || grupo.elegido || grupo.soloUnaParte) {
+                    item(key = "rep_titulo_${grupo.conjunto.id}_${grupo.equipoId ?: 0}_${grupo.subsistemaId ?: 0}") { TituloConjunto(grupo.conjunto, grupo.titulo) }
                 }
                 delGrupo.forEach { parte ->
-                    item(key = "rep_${parte.marca.conjuntoId}_${parte.marca.equipoId ?: 0}_${parte.marca.elementoId}") {
+                    item(key = "rep_${parte.marca.conjuntoId}_${parte.marca.equipoId ?: 0}_${parte.marca.subsistemaId ?: 0}_${parte.marca.elementoId}") {
                         TarjetaParte(uiState, viewModel, parte)
                     }
                 }
             }
-        }
-
-        if (equiposHoras.isNotEmpty()) {
-            item { Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(1.dp).background(SubestacionColors.PurpleBorderLight)) }
-            item {
-                EncabezadoPregunta(
-                    2, "Horas de funcionamiento", "El número del horómetro · si no lo ves, déjalo vacío",
-                    uiState.lecturasAEnviar.size, obligatorio = false
-                )
-            }
-            equiposHoras.forEach { equipo ->
-                item(key = "horas_${equipo.id}") { CampoHoras(uiState, viewModel, equipo) }
+            val pasoIntervenido = uiState.pasos.indexOf(PASO_INTERVENIDO) + 1
+            item(key = "rep_falta_parte") {
+                AvisoConEnlace("¿No está la parte? Márcala en el paso $pasoIntervenido", "Ir ›") { viewModel.irAPasoAnterior(PASO_INTERVENIDO) }
             }
         }
     }
@@ -154,7 +163,7 @@ private fun TarjetaParte(uiState: CapturaUiState, viewModel: CapturaViewModel, p
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text(parte.elementoNombre, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                Text(listOfNotNull(parte.nombreVisible, parte.equipoNombre?.takeIf { !parte.grupo.soloUnaParte }).joinToString(" · "), color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                 val resumen = resumenParte(parte, opciones)
                 Text(
                     resumen ?: "Toca si cambiaste algo aquí",
@@ -178,7 +187,7 @@ private fun TarjetaParte(uiState: CapturaUiState, viewModel: CapturaViewModel, p
                     Text("Referencias de la lista «$it»", color = SubestacionColors.Purple, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
                 // Primero «Cambio total», después los del catálogo y al final «Otro».
-                OpcionMarcable("Cambio total de ${parte.elementoNombre}", marcada(CLAVE_COMPLETO), punteada = false, parte, uiState, viewModel) {
+                OpcionMarcable("Cambio total de ${parte.nombreVisible}", marcada(CLAVE_COMPLETO), punteada = false, parte, uiState, viewModel) {
                     viewModel.onElementoCompleto(marca)
                 }
                 parte.repuestos.forEach { r ->
@@ -196,6 +205,16 @@ private fun TarjetaParte(uiState: CapturaUiState, viewModel: CapturaViewModel, p
             }
         }
     }
+}
+
+/** Una opción de «¿En cuál?»: «Motor · Motor 1», «Bomba · Bomba 1» (el papel en la línea y el nombre del equipo). */
+internal fun textoEnCual(e: com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo): String {
+    val papel = when (e.rolPar) {
+        com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo.ROL_MOTOR -> "Motor"
+        com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo.ROL_BOMBA -> "Bomba"
+        else -> null
+    }
+    return if (papel == null || sinTildes(e.nombre).startsWith(sinTildes(papel))) e.nombre else "$papel · ${e.nombre}"
 }
 
 /** El nombre de un repuesto en su botón; uno que aún no revisa el administrador lo dice (D19). */
@@ -251,6 +270,12 @@ private fun OpcionMarcable(
             Column(Modifier.fillMaxWidth().padding(12.dp, 0.dp, 12.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (eleccion.esOtro) {
                     CampoOtro("¿Qué repuesto?", eleccion.otro.orEmpty(), "Ej. Terminal de ojo 2/0", { viewModel.onRepuestoOtroTexto(marca, it) })
+                    avisoRepuestoOtro(parte, eleccion.otro.orEmpty())?.let {
+                        Text(
+                            it.texto, color = if (it.yaEsta) SubestacionColors.Green else SubestacionColors.TextTertiary,
+                            fontWeight = FontWeight.Bold, fontSize = 13.sp
+                        )
+                    }
                     // Lo escrito aquí en visitas que aún no se envían: el servidor todavía no lo tiene como «Por revisar».
                     val enCola = sugerenciasRepuestoOtro(uiState.repuestosOtroEnCola, parte, eleccion.otro.orEmpty())
                     if (enCola.isNotEmpty()) {
@@ -269,15 +294,45 @@ private fun OpcionMarcable(
                         }
                     }
                 }
+                // Algo compartido del par con «Los dos»: en cuál equipo fue este repuesto (el motor, si no se dice).
+                if (parte.opcionesEquipo.isNotEmpty()) {
+                    Text("¿En cuál?", color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    val enLosDos = parte.enLosDos(eleccion)
+                    val elegido = parte.equipoDe(eleccion).takeIf { !enLosDos }
+                    // Motor · Bomba · Los dos (la cantidad de «Los dos» es por equipo).
+                    val chips = parte.opcionesEquipo.map { e -> Triple(textoEnCual(e), e.id == elegido) { viewModel.onRepuestoEquipo(marca, eleccion.clave, e.id) } } +
+                        listOfNotNull(Triple("Los dos", enLosDos) { viewModel.onRepuestoEnLosDos(marca, eleccion.clave) }.takeIf { parte.opcionesEquipo.size == 2 })
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        chips.forEach { (texto, on, elegir) ->
+                            val formaChip = RoundedCornerShape(12.dp)
+                            Box(
+                                Modifier.weight(1f).heightIn(min = 44.dp).clip(formaChip)
+                                    .background(if (on) SubestacionColors.Purple else Color.White)
+                                    .border(2.dp, if (on) SubestacionColors.Purple else SubestacionColors.PurpleBorderLight, formaChip)
+                                    .clickable { if (!on) elegir() }
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    texto, color = if (on) Color.White else SubestacionColors.TextPrimary,
+                                    fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp, lineHeight = 15.sp, textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+                val unidad = repuesto?.unidad ?: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo.UNIDAD_POR_DEFECTO
                 Text("¿Cuántos?", color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BotonCantidad("−", habilitado = eleccion.cantidad > 1) { viewModel.onCantidadRepuesto(marca, eleccion.clave, -1) }
+                if (parte.enLosDos(eleccion)) {
+                    // «Los dos»: cada equipo con su cantidad (arrancan iguales).
+                    FilaCantidad("En el motor", eleccion.cantidad, unidad) { viewModel.onCantidadRepuesto(marca, eleccion.clave, it) }
+                    FilaCantidad("En la bomba", eleccion.cantidadBomba, unidad) { viewModel.onCantidadRepuestoBomba(marca, eleccion.clave, it) }
                     Text(
-                        cantidadTexto(eleccion.cantidad, repuesto?.unidad ?: com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo.UNIDAD_POR_DEFECTO),
-                        color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp,
-                        textAlign = TextAlign.Center, modifier = Modifier.width(120.dp)
+                        textoCantidadEnLosDos(eleccion.cantidad, eleccion.cantidadBomba, unidad),
+                        color = SubestacionColors.TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 17.sp
                     )
-                    BotonCantidad("+", habilitado = eleccion.cantidad < CANTIDAD_MAXIMA) { viewModel.onCantidadRepuesto(marca, eleccion.clave, 1) }
+                } else {
+                    FilaCantidad(null, eleccion.cantidad, unidad) { viewModel.onCantidadRepuesto(marca, eleccion.clave, it) }
                 }
                 val horas = uiState.horasDe(marca)
                 Text(
@@ -289,15 +344,31 @@ private fun OpcionMarcable(
     }
 }
 
+/** «¿Cuántos?» con − y +; con [etiqueta] («En el motor») delante, para «Los dos». */
+@Composable
+private fun FilaCantidad(etiqueta: String?, cantidad: Int, unidad: String, cambiar: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (etiqueta != null) {
+            Text(etiqueta, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.width(88.dp))
+        }
+        BotonCantidad("−", habilitado = cantidad > 1) { cambiar(-1) }
+        Text(
+            cantidadTexto(cantidad, unidad),
+            color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.width(if (etiqueta != null) 96.dp else 120.dp)
+        )
+        BotonCantidad("+", habilitado = cantidad < CANTIDAD_MAXIMA) { cambiar(1) }
+    }
+}
+
 @Composable
 private fun CampoHoras(uiState: CapturaUiState, viewModel: CapturaViewModel, equipo: EquipoCatalogo) {
     val texto = uiState.horasEscritas[equipo.id].orEmpty()
     val horas = texto.toIntOrNull()
     val aviso = horas?.let { avisoHoras(it, equipo, uiState.fecha) }
     val confirmado = equipo.id in uiState.horasConfirmadas
-    val noSeAcepta = equipo in uiState.horasMenoresQueAntes
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Horas de ${equipo.nombre}", color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text(etiquetaHoras(equipo), color = SubestacionColors.TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         // D25: la bomba de la línea usa las horas de su motor; se pregunta una vez.
         uiState.compartenHoras(equipo).takeIf { it.isNotEmpty() }?.let { otros ->
             Text(
@@ -324,16 +395,7 @@ private fun CampoHoras(uiState: CapturaUiState, viewModel: CapturaViewModel, equ
                 color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp
             )
         }
-        if (aviso != null && noSeAcepta) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SubestacionColors.RedBg)
-                    .border(1.5.dp, SubestacionColors.RedBorder, RoundedCornerShape(12.dp)).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(aviso, color = SubestacionColors.Red, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("Revisa el número. Si no lo puedes leer, déjalo vacío.", color = SubestacionColors.Red, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            }
-        } else if (aviso != null && !confirmado) {
+        if (aviso != null && !confirmado) {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SubestacionColors.AmberBg)
                     .border(1.5.dp, SubestacionColors.AmberBorder, RoundedCornerShape(12.dp)).padding(12.dp),

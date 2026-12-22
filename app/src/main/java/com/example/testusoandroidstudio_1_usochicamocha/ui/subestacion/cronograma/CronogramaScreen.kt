@@ -3,7 +3,9 @@ package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.cronogra
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -11,6 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,7 +33,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStatusTopBar
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.CitaUi
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.EstadoCita
-import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.TITULO_CUANDO_SE_PUEDA
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.resumenCuandoSePueda
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.textoEjecutada
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.tituloCuandoSePueda
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_EN_COLA
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_NO_ENVIADA
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.frecuenciaLabel
@@ -120,7 +126,7 @@ fun CronogramaScreen(
             }
             // Filtro por disciplina: Todas y las que se registran desde el móvil, con cuántas citas tiene cada una este mes.
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 (listOf<Pair<String?, String>>(null to "Todas") + disciplinas.filter { it.capturaMovil }.map { it.codigo to it.nombre })
@@ -138,7 +144,7 @@ fun CronogramaScreen(
                         Text(
                             "$etiqueta · ${uiState.conteoDisciplina(codigo)}",
                             color = if (on) Color.White else SubestacionColors.TextSecondary,
-                            fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp
+                            fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp, maxLines = 1
                         )
                     }
                 }
@@ -169,19 +175,33 @@ fun CronogramaScreen(
                     listOf("mes" to uiState.grupos, "sinmes" to uiState.sinMes).forEach { (seccion, gruposSeccion) ->
                     if (seccion == "sinmes" && gruposSeccion.isNotEmpty()) {
                         item(key = "titulo_sinmes") {
-                            Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
-                                Text(
-                                    TITULO_CUANDO_SE_PUEDA, color = SubestacionColors.TextPrimary,
-                                    fontWeight = FontWeight.ExtraBold, fontSize = 15.sp
-                                )
-                                Text(
-                                    "Sin mes fijo: se hacen hasta el 31/12 y no cuentan en el avance del mes",
-                                    color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 18.dp).clip(SubestacionShapes.Card)
+                                    .background(SubestacionColors.PurpleTint)
+                                    .border(1.5.dp, SubestacionColors.PurpleBorder, SubestacionShapes.Card)
+                                    .clickable { viewModel.onSinMesToggle() }.padding(14.dp, 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        tituloCuandoSePueda(uiState.anio), color = SubestacionColors.TextPrimary,
+                                        fontWeight = FontWeight.ExtraBold, fontSize = 15.sp
+                                    )
+                                    Text(
+                                        "Sin mes fijo · hasta el 31/12 · " +
+                                            resumenCuandoSePueda(gruposSeccion.flatMap { g -> g.citas.map { it.estado } }),
+                                        color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp
+                                    )
+                                }
+                                Icon(
+                                    if (uiState.sinMesAbierto) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = if (uiState.sinMesAbierto) "Plegar" else "Desplegar",
+                                    tint = SubestacionColors.Purple, modifier = Modifier.size(28.dp)
                                 )
                             }
                         }
                     }
-                    gruposSeccion.forEach { grupo ->
+                    if (seccion == "mes" || uiState.sinMesAbierto) gruposSeccion.forEach { grupo ->
                         item(key = "header_${seccion}_${grupo.estacionId}") {
                             Row(
                                 Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
@@ -334,13 +354,12 @@ private fun CitaRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: () -> U
 }
 
 /** Texto de contexto junto a la píldora de estado — equivalente a `c.meta` del mock
- *  ("Pendiente este mes"/"Ejecutada DD/MM"/"No se realizó en el mes"). El backend no
- *  expone la fecha exacta de ejecución en el cumplimiento (solo `cumple`/`ejecutado`),
- *  así que para EJECUTADA se usa el mes de la cita en vez de una fecha puntual. */
+ *  ("Pendiente este mes"/"Ejecutada DD/MM"/"No se realizó en el mes"). El cumplimiento del backend no trae la
+ *  fecha de la visita: se usa la que sepa el teléfono (ver textoEjecutada) y, si no, el mes de la cita. */
 private fun metaDeCita(citaUi: CitaUi): String = when (citaUi.estado) {
     EstadoCita.PENDIENTE -> "Pendiente este mes"
     EstadoCita.VENCIDA -> "No se realizó en el mes"
-    EstadoCita.EJECUTADA -> "Ejecutada en ${citaUi.cita.mes?.let { nombreMes(it) } ?: "el año"}"
+    EstadoCita.EJECUTADA -> textoEjecutada(citaUi.cita)
     EstadoCita.PROGRAMADA -> "Aún no toca"
     EstadoCita.CUANDO_SE_PUEDA -> "Sin mes fijo · hasta el 31/12"
 }

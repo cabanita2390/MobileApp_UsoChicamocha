@@ -44,6 +44,28 @@ class ElectromecanicoCacheTest {
     }
 
     @Test
+    fun `lo que solo se califico viaja en la cola y un JSON viejo cuenta como intervenido`() {
+        val vieja = marcasDeJson("[{\"conjuntoId\":8,\"elementoId\":31,\"estado\":\"BUENO\"}]").single()
+        assertFalse(vieja.soloCalificado)
+        assertNull(vieja.toDto().intervenido)
+
+        val marcas = listOf(
+            ElementoMarcado(8L, 31L, estado = "BUENO", intervenido = true),
+            ElementoMarcado(8L, 32L, estado = "MALO", intervenido = false)
+        )
+        assertEquals(marcas, marcasDeJson(marcasAJson(marcas)))
+        assertEquals(listOf(true, false), marcas.map { it.toDto().intervenido })
+    }
+
+    @Test
+    fun `la valvula de una linea queda en la cache con su lugar`() {
+        val base = EquipoDto(1L, 10L, 103L, "Válvula 1", subsistemaId = 11L, rolPar = "valvula")
+        assertEquals("VALVULA", base.toEntity().toDomain().rolPar)
+        assertFalse(base.toEntity().toDomain().esDelPar)
+        assertNull(base.copy(rolPar = "OTRA_COSA").toEntity().rolPar)
+    }
+
+    @Test
     fun `la cola guarda el critico y las medidas de cada elemento`() {
         val marcas = listOf(
             ElementoMarcado(201L, 401L, null, 31L, critico = true, medidas = listOf(MedidaValor(41L, "0.12"), MedidaValor(42L, "SI"))),
@@ -163,6 +185,11 @@ class ElectromecanicoCacheTest {
         val d = base.toDomain()
         assertEquals("Base del motor", d.criticoOtro)
         assertEquals("MALO", d.elementos.single().estado)
+        // Un backend anterior a V68 no dice si se intervino: sí.
+        assertTrue(d.elementos.single().intervenido)
+        val calificado = base.copy(elementos = base.elementos!!.map { it.copy(intervenido = false) })
+        assertFalse(calificado.toDomain().elementos.single().intervenido)
+        assertTrue(calificado.toEntity(localId = 1).toDomain().elementosMarcados.single().soloCalificado)
         // Un grupo en blanco cuenta como sin grupo.
         assertEquals(listOf("Antes de alinear", null), d.elementos.single().medidas.map { it.grupo })
     }

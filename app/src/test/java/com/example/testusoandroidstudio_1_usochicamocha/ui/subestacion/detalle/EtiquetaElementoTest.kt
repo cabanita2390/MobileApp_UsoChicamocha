@@ -28,6 +28,25 @@ class EtiquetaElementoTest {
     }
 
     @Test
+    fun `lo que solo se califico va aparte y lo que quedo en Malo se distingue`() {
+        val c = ItemRef(500L, "Motor-bomba")
+        fun e(id: Long, nombre: String, estado: String, intervenido: Boolean) =
+            ItemRef(id, nombre, conjuntoId = 500L, equipoId = 1L, equipoNombre = "Motor 1", estado = estado, intervenido = intervenido)
+        val bueno = e(2L, "Ejes", "BUENO", false)
+        val malo = e(3L, "Base", "MALO", false).copy(conHallazgo = true, hallazgoDetalle = "fisura")
+        assertEquals(
+            listOf(
+                FilaIntervenido("Motor 1", "Acople · Bueno"),
+                FilaIntervenido("Solo revisados", "Ejes: Bueno"),
+                FilaIntervenido("Solo revisados, en Malo", "Base: Malo (problema: fisura)", alerta = true)
+            ),
+            filasDeConjunto(c, listOf(e(1L, "Acople", "BUENO", true), bueno, malo))
+        )
+        assertEquals(FilaIntervenido("Motor 1", "No se marcó trabajo"), filasDeConjunto(c, listOf(bueno)).first())
+        assertEquals(listOf(FilaIntervenido("Motor-bomba", "Sin elementos marcados")), filasDeConjunto(c, emptyList()))
+    }
+
+    @Test
     fun `una visita vieja sale como antes`() {
         assertEquals("Breaker: sulfatado", etiquetaElemento(ItemRef(1L, "Breaker", detalle = "sulfatado")))
         assertNull(textoMedidasDetalle(emptyList()))

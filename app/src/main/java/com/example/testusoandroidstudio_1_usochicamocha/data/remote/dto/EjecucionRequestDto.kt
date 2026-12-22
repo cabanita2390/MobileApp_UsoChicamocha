@@ -59,7 +59,14 @@ data class ElementoMarcadoDto(
     /** Cómo quedó: BUENO, REGULAR o MALO (backend V61); null = no se reportó. */
     @SerializedName("estado") val estado: String? = null,
     /** Conjunto por par: la línea; el servidor reparte al motor y a la bomba (backend V61). */
-    @SerializedName("subsistemaId") val subsistemaId: Long? = null
+    @SerializedName("subsistemaId") val subsistemaId: Long? = null,
+    /**
+     * Backend V68: false = solo se calificó. Donde se pide el estado va siempre explícito (true o false): al editar,
+     * el servidor toma null como «este cliente no conoce el campo» y conserva lo guardado.
+     */
+    @SerializedName("intervenido") val intervenido: Boolean? = null,
+    /** Conjunto por par: en qué se trabajó de la línea, MOTOR, BOMBA o AMBOS; null = los dos. */
+    @SerializedName("parte") val parte: String? = null
 )
 
 /** Espejo de MedidaValorRequest: número como texto, «SI» / «NO» o el texto exacto de la opción. */
@@ -68,23 +75,29 @@ data class MedidaValorDto(
     @SerializedName("valor") val valor: String
 )
 
-/** Espejo de RepuestoVisitaRequest: va repuestoId, elementoCompleto o repuestoOtro. */
+/**
+ * Espejo de RepuestoVisitaRequest: va repuestoId, elementoCompleto o repuestoOtro. En un elemento escrito a mano
+ * («Otro elemento») elementoId va null y [elementoOtro] lleva su texto.
+ */
 data class RepuestoVisitaDto(
     @SerializedName("equipoId") val equipoId: Long? = null,
     @SerializedName("conjuntoId") val conjuntoId: Long,
-    @SerializedName("elementoId") val elementoId: Long,
+    @SerializedName("elementoId") val elementoId: Long?,
     @SerializedName("repuestoId") val repuestoId: Long? = null,
     @SerializedName("elementoCompleto") val elementoCompleto: Boolean? = null,
     @SerializedName("repuestoOtro") val repuestoOtro: String? = null,
     @SerializedName("cantidad") val cantidad: java.math.BigDecimal,
     /** Conjunto por par: la línea donde se cambió (backend V61). */
-    @SerializedName("subsistemaId") val subsistemaId: Long? = null
+    @SerializedName("subsistemaId") val subsistemaId: Long? = null,
+    /** El texto del «Otro elemento» donde se cambió, cuando elementoId es null. */
+    @SerializedName("elementoOtro") val elementoOtro: String? = null
 )
 
-/** Espejo de LecturaHorasRequest. */
+/** Espejo de LecturaHorasRequest. Sin equipo y con [conjuntoId]: el motor de la línea que la visita marcó (o creó) ahí. */
 data class LecturaHorasDto(
-    @SerializedName("equipoId") val equipoId: Long,
-    @SerializedName("horas") val horas: Int
+    @SerializedName("equipoId") val equipoId: Long?,
+    @SerializedName("horas") val horas: Int,
+    @SerializedName("conjuntoId") val conjuntoId: Long? = null
 )
 
 /** Espejo de ElementoOtroRequest del backend. */
@@ -95,7 +108,8 @@ data class ElementoOtroDto(
     /** Backend V61: cómo quedó, y en un conjunto por par a qué va (MOTOR, BOMBA o AMBOS) y la línea. */
     @SerializedName("estado") val estado: String? = null,
     @SerializedName("destino") val destino: String? = null,
-    @SerializedName("subsistemaId") val subsistemaId: Long? = null
+    @SerializedName("subsistemaId") val subsistemaId: Long? = null,
+    @SerializedName("parte") val parte: String? = null
 )
 
 fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcado.toDto() =
@@ -105,13 +119,14 @@ fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoMarcad
         critico = critico.takeIf { it },
         // Vacío = no se midió: no se manda.
         medidas = medidas.filter { it.valor.isNotBlank() }.map { MedidaValorDto(it.medidaId, it.valor.trim()) }.takeIf { it.isNotEmpty() },
-        estado = estado, subsistemaId = subsistemaId
+        estado = estado, subsistemaId = subsistemaId, intervenido = intervenido,
+        parte = parte
     )
 
 fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoOtro.toDto() =
     ElementoOtroDto(
         conjuntoId = conjuntoId, texto = texto, equipoId = equipoId, estado = estado, destino = destino,
-        subsistemaId = subsistemaId
+        subsistemaId = subsistemaId, parte = parte
     )
 
 fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCambiado.toDto() = RepuestoVisitaDto(
@@ -122,8 +137,9 @@ fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCambia
     elementoCompleto = elementoCompleto.takeIf { it },
     repuestoOtro = repuestoOtro?.trim()?.takeIf { it.isNotEmpty() },
     cantidad = java.math.BigDecimal(cantidad.coerceAtLeast(1)),
-    subsistemaId = subsistemaId
+    subsistemaId = subsistemaId,
+    elementoOtro = elementoOtro?.trim()?.takeIf { it.isNotEmpty() && elementoId == null }
 )
 
 fun com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaHoras.toDto() =
-    LecturaHorasDto(equipoId = equipoId, horas = horas)
+    LecturaHorasDto(equipoId = equipoId, horas = horas, conjuntoId = conjuntoId.takeIf { equipoId == null })

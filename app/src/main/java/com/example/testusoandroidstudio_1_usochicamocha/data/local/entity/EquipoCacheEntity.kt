@@ -27,7 +27,7 @@ data class EquipoCacheEntity(
     /** Subsistema o línea de bombeo (D12, Room 62); null si no es de una línea. */
     val subsistemaId: Long? = null,
     val subsistemaNombre: String? = null,
-    /** Backend V61 (Room 66): MOTOR o BOMBA en el par de su línea; null si no es de un par. */
+    /** Backend V61 (Room 66): MOTOR o BOMBA en el par de su línea, o VALVULA de la línea (V68); null si no es de una línea. */
     val rolPar: String? = null
 )
 

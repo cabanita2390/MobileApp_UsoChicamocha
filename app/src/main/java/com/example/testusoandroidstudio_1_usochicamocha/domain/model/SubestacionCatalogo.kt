@@ -65,7 +65,12 @@ data class ElementoDeConjunto(
     /** Lista de repuestos compartida que usa (backend V61); null = los suyos. [repuestos] ya trae los de la lista. */
     val listaRepuestosId: Long? = null,
     /** Nombre de esa lista, para decir de dónde salen los botones; null si no hay o aún no llegó. */
-    val listaRepuestosNombre: String? = null
+    val listaRepuestosNombre: String? = null,
+    /**
+     * Lo compartido de un par que es una sola pieza del motor y la bomba («Acoplamiento»): su repuesto va a la parte
+     * elegida en «¿En qué trabajaste?» (con «Los dos», el motor) y no se pregunta «¿En cuál?».
+     */
+    val piezaUnica: Boolean = false
 ) {
     companion object {
         const val MOTOR = "MOTOR"
@@ -144,7 +149,10 @@ data class EquipoCatalogo(
     /** Subsistema o línea de bombeo (D12); null si el equipo no es de una línea. */
     val subsistemaId: Long? = null,
     val subsistemaNombre: String? = null,
-    /** Su papel en el par motor-bomba de su línea (backend V61): «MOTOR» o «BOMBA»; null si no es de un par. */
+    /**
+     * Su lugar en la línea: «MOTOR» o «BOMBA» (el par, backend V61) o «VALVULA» (backend V68: está en la línea pero
+     * no hace parte del par); null si no es de una línea.
+     */
     val rolPar: String? = null
 ) {
     /** Aparece en ese conjunto (con caché vieja, sin [conjuntoIds], solo en el de origen). */
@@ -153,7 +161,13 @@ data class EquipoCatalogo(
     companion object {
         const val ROL_MOTOR = "MOTOR"
         const val ROL_BOMBA = "BOMBA"
+        const val ROL_VALVULA = "VALVULA"
+        /** Los lugares de la línea que conoce el teléfono. */
+        val ROLES = listOf(ROL_MOTOR, ROL_BOMBA, ROL_VALVULA)
     }
+
+    /** Es el motor o la bomba de una línea (una válvula de la línea no). */
+    val esDelPar: Boolean get() = subsistemaId != null && (rolPar == ROL_MOTOR || rolPar == ROL_BOMBA)
 
     /** «Motor eléctrico 1 · Subsistema 1», o solo el nombre si no es de una línea. */
     val nombreConSubsistema: String
@@ -180,8 +194,22 @@ data class ElementoMarcado(
     /** Cómo quedó: BUENO, REGULAR o MALO (backend V61); null = no se reportó. */
     val estado: String? = null,
     /** Conjunto por par: la línea marcada; el servidor reparte al motor y a la bomba (backend V61). */
-    val subsistemaId: Long? = null
-)
+    val subsistemaId: Long? = null,
+    /**
+     * Backend V68, solo en disciplinas que piden el estado: true = se trabajó en él, false = solo se calificó cómo
+     * está. null (las demás disciplinas, y todo lo guardado en el teléfono antes de esta versión) = se trabajó. Es
+     * nullable a propósito: Gson dejaría un Boolean en false cuando el JSON viejo no trae el campo.
+     */
+    val intervenido: Boolean? = null,
+    /**
+     * Conjunto por par: en qué se trabajó de esa línea, MOTOR, BOMBA o AMBOS; el servidor guarda la marca solo ahí.
+     * null = no se preguntó (la línea no tiene los dos, o se guardó antes de esta versión): cuenta como los dos.
+     */
+    val parte: String? = null
+) {
+    /** Solo se calificó (Bueno, Regular o Malo): no cuenta como intervenido. */
+    val soloCalificado: Boolean get() = intervenido == false
+}
 
 /**
  * Un repuesto cambiado en la visita (paso «Repuestos»). Va uno de tres: [repuestoId] (botón del
@@ -191,7 +219,8 @@ data class ElementoMarcado(
 data class RepuestoCambiado(
     val equipoId: Long? = null,
     val conjuntoId: Long,
-    val elementoId: Long,
+    /** null en un elemento escrito a mano con «Otro elemento»: entonces va [elementoOtro]. */
+    val elementoId: Long?,
     val repuestoId: Long? = null,
     val elementoCompleto: Boolean = false,
     val repuestoOtro: String? = null,
@@ -200,13 +229,23 @@ data class RepuestoCambiado(
     val unidad: String = RepuestoCatalogo.UNIDAD_POR_DEFECTO,
     val proximoCambioFecha: String? = null,
     /** Conjunto por par: la línea donde se cambió; el servidor elige motor o bomba (backend V61). */
-    val subsistemaId: Long? = null
+    val subsistemaId: Long? = null,
+    /**
+     * El elemento escrito a mano con «Otro elemento» (mismo texto), cuando [elementoId] es null: el servidor lo crea
+     * en el conjunto y le pone el repuesto. Solo con «Otro» o «Cambio total» (no hay catálogo). QA 2026-12-21.
+     */
+    val elementoOtro: String? = null
 )
 
-/** Horas que marcaba el horómetro de un equipo en la visita. */
+/**
+ * Horas que marcaba el horómetro de un equipo en la visita. En la visita que crea la línea de un par el motor aún no
+ * existe: [equipoId] va null y [conjuntoId] dice el conjunto por par; el servidor las pone en el motor de esa línea.
+ * Lo guardado antes en la cola no trae [conjuntoId] (Gson lo deja null).
+ */
 data class LecturaHoras(
-    val equipoId: Long,
-    val horas: Int
+    val equipoId: Long?,
+    val horas: Int,
+    val conjuntoId: Long? = null
 )
 
 /** "Otro" en los elementos de un conjunto: el backend lo agrega a ese conjunto para la próxima vez. */
@@ -220,7 +259,9 @@ data class ElementoOtro(
     /** Conjunto por par: si es del MOTOR, de la BOMBA o de AMBOS (backend V61). */
     val destino: String? = null,
     /** Conjunto por par: la línea marcada. */
-    val subsistemaId: Long? = null
+    val subsistemaId: Long? = null,
+    /** Conjunto por par: en qué se trabajó de esa línea (ver [ElementoMarcado.parte]). */
+    val parte: String? = null
 )
 
 /**
@@ -253,6 +294,8 @@ data class CitaProgramada(
     val enCola: Boolean = false,
     /** Registrada en este equipo pero el servidor la rechazó: sigue sin cumplir y la Cola dice por qué. */
     val noEnviada: Boolean = false,
+    /** Fecha (ISO) de la visita que la cumplió, si el teléfono la sabe (registrada aquí); el cronograma del servidor no la trae. */
+    val fechaEjecucion: String? = null,
     /** Código de la disciplina (CIVIL, ELECTRICO, ELECTROMECANICO). */
     val disciplina: String = "CIVIL"
 )

@@ -67,12 +67,16 @@ internal data class BorradorCaptura(
     /** Elementos de paso aparte respondidos con «No» (nulo en borradores anteriores). */
     val pasoPropioNo: List<MarcaElemento>? = null,
     /** «¿Otro componente?» escrito (nulo en borradores anteriores). */
-    val criticoOtro: String? = null
+    val criticoOtro: String? = null,
+    /** «¿En qué trabajaste?» de cada línea con motor y bomba (nulo en borradores anteriores: se vuelve a preguntar). */
+    val partes: List<ParteDeLinea>? = null
 ) {
     /** Tiene algo que valga la pena retomar (Gson deja null los textos que falten, por eso el `as String?`). */
     val tieneAlgo: Boolean
         get() = currentStep > 1 || !(resultado as String?).isNullOrBlank() || !(observaciones as String?).isNullOrBlank() ||
             !(fotos as List<String>?).isNullOrEmpty() || !(descripcionLibre as String?).isNullOrBlank()
+
+    data class ParteDeLinea(val conjuntoId: Long, val lineaId: Long, val parte: String)
 
     data class EquiposElegidos(val conjuntoId: Long, val equipoIds: List<Long>)
 
@@ -85,7 +89,13 @@ internal data class BorradorCaptura(
         val otro: String?,
         val cantidad: Int,
         /** Conjunto por par: la línea (nulo en borradores anteriores). */
-        val subsistemaId: Long? = null
+        val subsistemaId: Long? = null,
+        /** «¿En cuál? Motor · Bomba» de algo compartido (nulo = el de la parte, o borrador anterior). */
+        val enEquipoId: Long? = null,
+        /** «¿En cuál?» = «Los dos» (nulo en borradores anteriores = no). */
+        val enAmbos: Boolean? = null,
+        /** Con «Los dos», cuántos en la bomba (nulo en borradores anteriores = los mismos del motor). */
+        val cantidadBomba: Int? = null
     )
 
     data class HorasBorrador(val equipoId: Long, val texto: String, val confirmada: Boolean)
@@ -114,7 +124,8 @@ internal data class BorradorCaptura(
         conjuntosSeleccionados = conjuntos.orEmpty().toSet(),
         conjuntoOtroActivo = conjuntoOtro != null,
         conjuntoOtro = conjuntoOtro ?: "",
-        elementosMarcados = marcas.orEmpty().map { it.marca() }.toSet(),
+        // Los que solo se calificaron vienen con intervenido = false: recuperan su estado, pero no quedan marcados.
+        elementosMarcados = marcas.orEmpty().filterNot { it.soloCalificado }.map { it.marca() }.toSet(),
         detallesElemento = marcas.orEmpty().mapNotNull { m -> m.detalle?.let { m.marca() to it } }.toMap(),
         problemas = marcas.orEmpty().filter { it.conHallazgo }.map { it.marca() }.toSet(),
         estados = marcas.orEmpty().mapNotNull { m -> m.estado?.let { m.marca() to it } }.toMap(),
@@ -124,6 +135,7 @@ internal data class BorradorCaptura(
         otrosElementos = otros.orEmpty().associate { it.conjuntoId to it.texto },
         otrosDestino = otros.orEmpty().mapNotNull { o -> o.destino?.let { o.conjuntoId to it } }.toMap(),
         lineasElegidas = lineas.orEmpty().associate { it.conjuntoId to it.equipoIds.toSet() },
+        partesLinea = partes.orEmpty().associate { (it.conjuntoId to it.lineaId) to it.parte },
         pasoPropioNo = pasoPropioNo.orEmpty().toSet(),
         criticoOtro = criticoOtro.orEmpty(),
         elementosSinConjunto = sinConjunto.orEmpty(),
@@ -132,7 +144,11 @@ internal data class BorradorCaptura(
         // Una fila por opción marcada: una parte puede tener varias.
         repuestosElegidos = repuestos.orEmpty().groupBy(
             { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId, it.subsistemaId) },
-            { EleccionRepuesto(it.repuestoId, it.completo, it.otro, it.cantidad.coerceIn(1, CANTIDAD_MAXIMA)) }
+            {
+                val cantidad = it.cantidad.coerceIn(1, CANTIDAD_MAXIMA)
+                EleccionRepuesto(it.repuestoId, it.completo, it.otro, cantidad, equipoId = it.enEquipoId, ambos = it.enAmbos == true,
+                    cantidadBomba = it.cantidadBomba?.coerceIn(1, CANTIDAD_MAXIMA) ?: cantidad)
+            }
         ).mapValues { (_, l) -> l.distinctBy { it.clave } },
         horasEscritas = horas.orEmpty().associate { it.equipoId to it.texto },
         horasConfirmadas = horas.orEmpty().filter { it.confirmada }.map { it.equipoId }.toSet(),
@@ -187,6 +203,10 @@ internal data class BorradorCaptura(
                     medidas = s.medidasEscritas[it].orEmpty().map { (id, v) -> MedidaValor(id, v) },
                     estado = s.estados[it],
                     subsistemaId = it.subsistemaId)
+            } + s.estados.filterKeys { it !in s.elementosMarcados }.map { (m, estado) ->
+                ElementoMarcado(m.conjuntoId, m.elementoId, equipoId = m.equipoId,
+                    conHallazgo = m in s.problemas, hallazgoDetalle = s.detallesProblema[m],
+                    estado = estado, subsistemaId = m.subsistemaId, intervenido = false)
             },
             otros = s.otrosElementosActivos.map {
                 ElementoOtro(it, s.otrosElementos[it] ?: "", estado = s.estadosOtro[it], destino = s.otrosDestino[it])
@@ -195,7 +215,10 @@ internal data class BorradorCaptura(
             equipos = s.equiposElegidos.map { (c, ids) -> EquiposElegidos(c, ids.toList()) },
             cambioRepuestos = s.cambioRepuestos,
             repuestos = s.repuestosElegidos.flatMap { (m, opciones) ->
-                opciones.map { el -> RepuestoBorrador(m.conjuntoId, m.elementoId, m.equipoId, el.repuestoId, el.completo, el.otro, el.cantidad, m.subsistemaId) }
+                opciones.map { el ->
+                    RepuestoBorrador(m.conjuntoId, m.elementoId, m.equipoId, el.repuestoId, el.completo, el.otro, el.cantidad, m.subsistemaId,
+                        el.equipoId, el.ambos.takeIf { it }, el.cantidadBomba.takeIf { el.ambos })
+                }
             },
             horas = s.horasEscritas.map { (id, texto) -> HorasBorrador(id, texto, id in s.horasConfirmadas) },
             componenteCritico = s.componenteCritico,
@@ -206,7 +229,8 @@ internal data class BorradorCaptura(
             retrasoTexto = s.retraso.texto,
             lineas = s.lineasElegidas.map { (c, ids) -> EquiposElegidos(c, ids.toList()) },
             pasoPropioNo = s.pasoPropioNo.toList(),
-            criticoOtro = s.criticoOtro
+            criticoOtro = s.criticoOtro,
+            partes = s.partesLinea.map { (k, parte) -> ParteDeLinea(k.first, k.second, parte) }
         )
 
         fun desdeJson(json: String?): BorradorCaptura? =

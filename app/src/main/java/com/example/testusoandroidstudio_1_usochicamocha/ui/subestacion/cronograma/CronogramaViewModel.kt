@@ -42,9 +42,13 @@ data class CronogramaUiState(
     val grupos: List<EstacionGrupo> = emptyList(),
     /** Citas sin mes del año en curso (backend V62), por estación: «Cuando se pueda», debajo del mes. */
     val sinMes: List<EstacionGrupo> = emptyList(),
+    /** El grupo «Cuando se pueda» viene plegado; se abre al tocarlo. Buscando algo siempre se ve. */
+    val sinMesDesplegado: Boolean = false,
     val isLoading: Boolean = true,
     val error: String? = null
 ) {
+    val sinMesAbierto: Boolean get() = sinMesDesplegado || query.isNotBlank()
+
     fun conteoDisciplina(codigo: String?): Int =
         if (codigo == null) citasPorDisciplina.values.sum() else citasPorDisciplina[codigo] ?: 0
 }
@@ -64,6 +68,10 @@ class CronogramaViewModel @Inject constructor(
     private var citasCrudas: List<CitaProgramada> = emptyList()
     private var sinMesCrudas: List<CitaProgramada> = emptyList()
     private var sinMesJob: Job? = null
+
+    /** Fecha de la visita de las citas sin mes ya hechas, por cita. Solo en memoria: el cronograma no la trae. */
+    private var fechaPorCita: Map<Long, String> = emptyMap()
+    private var fechasJob: Job? = null
 
     // El endpoint de cumplimiento no trae la frecuencia base de la estación (solo
     // el catálogo la tiene) — se cruza por estacionId con lo que ya está cacheado
@@ -119,6 +127,7 @@ class CronogramaViewModel @Inject constructor(
                 obtenerCronogramaUseCase.sinMes(s.anio).collect { citas ->
                     sinMesCrudas = citas
                     _uiState.update { it.copy(sinMes = agrupar(citas, it.query, it.filtroDisciplina)) }
+                    buscarFechasDeLasHechas()
                 }
             }
             viewModelScope.launch { obtenerCronogramaUseCase.refrescarSinMes(s.anio) }
@@ -171,6 +180,30 @@ class CronogramaViewModel @Inject constructor(
         }
     }
 
+    /** Pliega o despliega «Cuando se pueda». */
+    fun onSinMesToggle() {
+        _uiState.update { it.copy(sinMesDesplegado = !it.sinMesDesplegado) }
+        buscarFechasDeLasHechas()
+    }
+
+    /**
+     * «Ejecutada el dd/MM» en las sin mes ya hechas: el cumplimiento no trae la fecha, así que se pide la visita de
+     * cada una (son pocas) solo con el grupo desplegado. Sin señal queda «Ejecutada en el año».
+     */
+    private fun buscarFechasDeLasHechas() {
+        if (!_uiState.value.sinMesDesplegado || fechasJob?.isActive == true) return
+        val faltan = sinMesCrudas.filter { it.cumple && !it.enCola && it.fechaEjecucion == null && it.programacionId !in fechaPorCita }
+        if (faltan.isEmpty()) return
+        fechasJob = viewModelScope.launch {
+            for (cita in faltan) {
+                // Si una falla (sin red) no se insiste con las demás; se reintenta al volver a abrir.
+                val visita = obtenerEjecucionPorProgramacionUseCase(cita.programacionId).getOrElse { return@launch } ?: continue
+                fechaPorCita = fechaPorCita + (cita.programacionId to visita.fecha)
+                _uiState.update { it.copy(sinMes = agrupar(sinMesCrudas, it.query, it.filtroDisciplina)) }
+            }
+        }
+    }
+
     /** Resuelve el ejecucionId de una cita ya EJECUTADA para poder abrir su Detalle. */
     fun resolverDetalle(programacionId: Long, onResuelto: (Long) -> Unit, onError: (String) -> Unit) {
         viewModelScope.launch {
@@ -196,7 +229,10 @@ class CronogramaViewModel @Inject constructor(
                     estacionNombre = citasEstacion.first().estacionNombre,
                     estacionTipo = citasEstacion.first().estacionTipo,
                     estacionFrecuencia = frecuenciaPorEstacion[id],
-                    citas = citasEstacion.map { CitaUi(it, estadoDeCita(it, hoy)) }
+                    citas = citasEstacion.map { c ->
+                        val cita = if (c.fechaEjecucion != null) c else c.copy(fechaEjecucion = fechaPorCita[c.programacionId])
+                        CitaUi(cita, estadoDeCita(cita, hoy))
+                    }
                 )
             }
             .sortedBy { it.estacionNombre }

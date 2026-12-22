@@ -38,6 +38,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EjecucionDe
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EvidenciaDetalle
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemRef
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaDetalle
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.ESTADO_MALO
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.textoEstado
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.textoMedida
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStatusTopBar
@@ -206,15 +207,7 @@ private fun DetalleContenido(d: EjecucionDetalle, disciplinas: List<Disciplina>,
                         FilaDetalle("Conjuntos y elementos", "No aplica")
                     } else {
                         d.conjuntos.forEach { c ->
-                            val adentro = d.elementos.filter { it.conjuntoId == c.id }
-                            if (adentro.isEmpty()) {
-                                FilaDetalle(c.nombre, "Sin elementos marcados")
-                            } else {
-                                // Hoja de vida: una fila por equipo (Motor eléctrico 3) cuando tiene otro nombre que el conjunto.
-                                adentro.groupBy { it.equipoNombre }.forEach { (equipo, elems) ->
-                                    FilaDetalle(equipo?.takeIf { it != c.nombre } ?: c.nombre, elems.joinToString(", ") { etiqueta(it) })
-                                }
-                            }
+                            filasDeConjunto(c, d.elementos).forEach { FilaDetalle(it.etiqueta, it.valor, alerta = it.alerta) }
                         }
                         d.conjuntoOtro?.takeIf { it.isNotBlank() }?.let { FilaDetalle("Otro conjunto", it) }
                         if (sueltos.isNotEmpty()) FilaDetalle("Sin conjunto", sueltos.joinToString(", "))
@@ -452,14 +445,42 @@ private fun SeccionEncabezado(texto: String) {
 }
 
 @Composable
-private fun FilaDetalle(etiqueta: String, valor: String, ultima: Boolean = false) {
+private fun FilaDetalle(etiqueta: String, valor: String, ultima: Boolean = false, alerta: Boolean = false) {
     Row(
         Modifier.fillMaxWidth()
             .then(if (!ultima) Modifier.border(0.dp, Color.Transparent) else Modifier)
             .padding(15.dp, 10.dp)
     ) {
         Text(etiqueta, color = SubestacionColors.TextMeta, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.width(104.dp))
-        Text(valor, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(valor, color = if (alerta) SubestacionColors.Red else SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+    }
+}
+
+/** Una fila de «Qué se intervino»; [alerta] = en rojo. */
+internal data class FilaIntervenido(val etiqueta: String, val valor: String, val alerta: Boolean = false)
+
+/**
+ * Las filas de un conjunto en «Qué se intervino»: una por equipo (Motor eléctrico 3) cuando tiene otro nombre que el
+ * conjunto. Lo que solo se calificó (V68) va en su propia fila, y lo que quedó en Malo, en otra en rojo.
+ */
+internal fun filasDeConjunto(conjunto: ItemRef, elementos: List<ItemRef>): List<FilaIntervenido> {
+    val adentro = elementos.filter { it.conjuntoId == conjunto.id }
+    if (adentro.isEmpty()) return listOf(FilaIntervenido(conjunto.nombre, "Sin elementos marcados"))
+    return adentro.groupBy { it.equipoNombre }.flatMap { (equipo, elems) ->
+        val (trabajados, calificados) = elems.partition { it.intervenido }
+        val (malos, losDemas) = calificados.partition { it.estado == ESTADO_MALO }
+        fun texto(l: List<ItemRef>) = l.joinToString(", ") { e ->
+            "${e.nombre}: ${textoEstado(e.estado) ?: "sin estado"}" +
+                if (e.conHallazgo) " (problema${e.hallazgoDetalle?.let { ": $it" }.orEmpty()})" else ""
+        }
+        listOfNotNull(
+            FilaIntervenido(
+                equipo?.takeIf { it != conjunto.nombre } ?: conjunto.nombre,
+                if (trabajados.isEmpty()) "No se marcó trabajo" else trabajados.joinToString(", ") { etiquetaElemento(it) }
+            ),
+            losDemas.takeIf { it.isNotEmpty() }?.let { FilaIntervenido("Solo revisados", texto(it)) },
+            malos.takeIf { it.isNotEmpty() }?.let { FilaIntervenido("Solo revisados, en Malo", texto(it), alerta = true) }
+        )
     }
 }
 

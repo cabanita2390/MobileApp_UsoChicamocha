@@ -100,7 +100,11 @@ fun lecturasAJson(lecturas: List<LecturaHoras>): String = if (lecturas.isEmpty()
  */
 internal fun repuestosOtroEnCola(jsons: List<String>): Map<String, List<String>> =
     jsons.flatMap(::repuestosDeJson)
-        .mapNotNull { r -> r.repuestoOtro?.trim()?.takeIf { it.isNotEmpty() }?.let { com.example.testusoandroidstudio_1_usochicamocha.domain.repository.claveParteRepuesto(r.conjuntoId, r.elementoId) to it } }
+        .mapNotNull { r ->
+            // Uno de un «Otro elemento» (sin elementoId) no tiene parte del catálogo donde sugerirse.
+            val elementoId = r.elementoId ?: return@mapNotNull null
+            r.repuestoOtro?.trim()?.takeIf { it.isNotEmpty() }?.let { com.example.testusoandroidstudio_1_usochicamocha.domain.repository.claveParteRepuesto(r.conjuntoId, elementoId) to it }
+        }
         .groupBy({ it.first }, { it.second })
         .mapValues { (_, textos) -> textos.distinctBy { it.lowercase() } }
 
@@ -114,6 +118,36 @@ internal fun repuestosDeJson(json: String): List<RepuestoCambiado> =
             )
         }
     }.getOrDefault(emptyList())
+
+/** Las horas de una visita guardada en el teléfono, con su fecha (consulta de [com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.EjecucionDao.lecturasHorasFlow]). */
+data class LecturasDeVisita(val fecha: String, val lecturasHorasJson: String)
+
+/**
+ * Los equipos con la última lectura de horas que de verdad conoce el teléfono: la del servidor (del último sync) o la
+ * de una visita guardada aquí, la más reciente por fecha (el mismo día, la mayor). La visita guarda las horas en el
+ * equipo del horómetro (la bomba de una línea, en su motor), igual que el servidor llena la de la bomba con la de su
+ * motor.
+ */
+internal fun conLecturasLocales(
+    equipos: List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo>,
+    visitas: List<LecturasDeVisita>
+): List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo> {
+    if (visitas.isEmpty()) return equipos
+    // La de un motor que la visita crea (sin equipo todavía) no se puede ubicar en el teléfono.
+    val locales = visitas.flatMap { v -> lecturasDeJson(v.lecturasHorasJson).mapNotNull { l -> l.equipoId?.let { Triple(it, v.fecha.take(10), l.horas) } } }
+        .groupBy { it.first }
+        .mapValues { (_, l) -> l.maxWith(compareBy({ it.second }, { it.third })) }
+    if (locales.isEmpty()) return equipos
+    return equipos.map { e ->
+        val (_, fecha, horas) = locales[com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.equipoDeHoras(e, equipos).id]
+            ?: return@map e
+        val delServidor = e.ultimaLecturaHoras
+        val fechaServidor = e.ultimaLecturaFecha?.take(10)
+        val esMasReciente = delServidor == null || fechaServidor == null || fecha > fechaServidor ||
+            (fecha == fechaServidor && horas > delServidor)
+        if (esMasReciente) e.copy(ultimaLecturaHoras = horas, ultimaLecturaFecha = fecha) else e
+    }
+}
 
 internal fun lecturasDeJson(json: String): List<LecturaHoras> =
     if (json.isBlank()) emptyList()

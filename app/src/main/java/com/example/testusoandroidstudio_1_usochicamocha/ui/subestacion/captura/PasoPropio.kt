@@ -32,7 +32,7 @@ internal fun PasoPropio(uiState: CapturaUiState, viewModel: CapturaViewModel) {
             val no = marca in uiState.pasoPropioNo
             item(key = "propio_${marca.conjuntoId}_${marca.elementoId}_${marca.equipoId ?: 0}_${marca.subsistemaId ?: 0}") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (variosGrupos || g.elegido) TituloConjunto(g.conjunto, g.titulo)
+                    if (variosGrupos || g.elegido || g.soloUnaParte) TituloConjunto(g.conjunto, g.titulo)
                     Text(
                         "¿Se hizo ${e.nombre.replaceFirstChar { it.lowercase() }}?",
                         color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp

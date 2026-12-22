@@ -373,7 +373,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                         vidaCompletoMeses = it.vidaCompletoMeses, vidaCompletoHoras = it.vidaCompletoHoras,
                         medidas = com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.medidasDeCache(it.medidasJson),
                         destino = it.destino, pasoPropio = it.pasoPropio, listaRepuestosId = it.listaRepuestosId,
-                        listaRepuestosNombre = it.listaRepuestosNombre
+                        listaRepuestosNombre = it.listaRepuestosNombre, piezaUnica = it.piezaUnica
                     )
                 })
             }
@@ -381,7 +381,10 @@ class SubestacionRepositoryImpl @Inject constructor(
 
     /** Equipos de cada estación guardados en el teléfono (para «¿Cuál motor?» sin señal). */
     override fun getEquiposCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo>> =
-        equipoCacheDao.getAllFlow().map { filas -> filas.map { it.toDomain() } }
+        // La última lectura de horas también sale de las visitas guardadas en el teléfono (en cola o ya enviadas).
+        kotlinx.coroutines.flow.combine(equipoCacheDao.getAllFlow(), ejecucionDao.lecturasHorasFlow()) { filas, visitas ->
+            com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.conLecturasLocales(filas.map { it.toDomain() }, visitas)
+        }
 
     /**
      * Equipos de las disciplinas que los usan y se registran desde el móvil. No es crítico: si falla

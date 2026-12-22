@@ -30,7 +30,7 @@ class AppDatabaseMigrationTest {
     private val nombreDb = "migracion_test.db"
 
     private companion object {
-        const val VERSION_ACTUAL = 70
+        const val VERSION_ACTUAL = 71
     }
 
     @Before
@@ -49,7 +49,7 @@ class AppDatabaseMigrationTest {
         AppDatabase.MIGRATION_59_60, AppDatabase.MIGRATION_60_61, AppDatabase.MIGRATION_61_62,
         AppDatabase.MIGRATION_62_63, AppDatabase.MIGRATION_63_64, AppDatabase.MIGRATION_64_65,
         AppDatabase.MIGRATION_65_66, AppDatabase.MIGRATION_66_67, AppDatabase.MIGRATION_67_68,
-        AppDatabase.MIGRATION_68_69, AppDatabase.MIGRATION_69_70
+        AppDatabase.MIGRATION_68_69, AppDatabase.MIGRATION_69_70, AppDatabase.MIGRATION_70_71
     ).filter { it.startVersion >= version }.toTypedArray()
 
     private fun crearBaseEnVersion(version: Int): SQLiteDatabase {
@@ -653,6 +653,32 @@ class AppDatabaseMigrationTest {
             assertEquals(null, fila.avisoCita)
             assertTrue("una visita ya enviada no reaparece en la Cola",
                 kotlinx.coroutines.runBlocking { db.ejecucionDao().getColaFlow().first() }.isEmpty())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_70_a_71_el_catalogo_guardado_queda_sin_pieza_unica() {
+        crearBaseEnVersion(70).apply {
+            execSQL(
+                "INSERT INTO mant_conjunto_elemento_cache (conjuntoId, elementoId, nombre, pideDetalle, orden, repuestosJson, medidasJson, " +
+                    "pasoPropio) VALUES (7, 71, 'Acoplamiento', 0, 1, '', '', 0)"
+            )
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(70))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase // aquí corre la migración y la validación del esquema
+            assertEquals(VERSION_ACTUAL, sqlite.version)
+            val fila = kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().getAllFlow().first() }.single()
+            assertEquals(false, fila.piezaUnica)
+            kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().reemplazar(listOf(fila.copy(piezaUnica = true))) }
+            assertEquals(true, kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().getAllFlow().first() }.single().piezaUnica)
         } finally {
             db.close()
         }

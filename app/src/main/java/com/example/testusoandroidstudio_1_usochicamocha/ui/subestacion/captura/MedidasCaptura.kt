@@ -40,6 +40,23 @@ internal fun limpiarNumeroMedida(texto: String): String {
     return sb.toString().take(LARGO_MAXIMO_MEDIDA)
 }
 
+/** Botón «±»: pone o quita el menos de lo escrito (vacío sigue vacío). El teclado numérico no siempre trae el «-». */
+internal fun cambiarSigno(valor: String): String = when {
+    valor.isBlank() -> valor
+    valor.startsWith("-") -> valor.drop(1)
+    else -> "-$valor"
+}
+
+/** Qué hacer según la opción elegida (para las que dejan algo pendiente en Resultado); null si no hay nada que decir. */
+internal fun ayudaDeOpcion(opcion: String): String? = when {
+    claveNombre(opcion).startsWith("aceptable con observacion") -> "La observación se escribe en el paso Resultado, en Observaciones."
+    fueraDeTolerancia(opcion) -> "Quedó fuera de tolerancia: en Resultado revisa si de verdad quedó Conforme."
+    else -> null
+}
+
+/** La opción que empieza con «Fuera de tolerancia» (la misma regla del servidor en la hoja de vida). */
+internal fun fueraDeTolerancia(opcion: String): Boolean = claveNombre(opcion).startsWith("fuera de tolerancia")
+
 /** «12.5», «-0.12», «3»: sin ceros de más ni notación científica (como el backend). */
 internal fun textoNumero(n: BigDecimal): String {
     val s = n.stripTrailingZeros().toPlainString()
@@ -90,6 +107,10 @@ internal fun leerMedida(m: MedidaCatalogo, escrito: String?): LecturaMedida {
         else -> LecturaMedida.Invalida("Tipo de medida desconocido")
     }
 }
+
+/** Un número válido pero fuera del rango de la medida: la misma regla del aviso ámbar al escribirla. */
+internal fun fueraDeRango(m: MedidaCatalogo, valor: String): Boolean =
+    (leerMedida(m, valor) as? LecturaMedida.Valida)?.aviso != null
 
 /** El valor como se lee: «Sí» / «No» en vez de SI / NO; el número con su unidad («0.12 mm»). */
 internal fun valorLegible(valor: String, unidad: String?): String = when (valor) {

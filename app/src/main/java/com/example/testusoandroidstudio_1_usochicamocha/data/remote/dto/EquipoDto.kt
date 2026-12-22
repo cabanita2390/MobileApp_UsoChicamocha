@@ -19,7 +19,7 @@ data class EquipoDto(
     /** Backend V59 (D12): subsistema o línea de bombeo; null si no es de una línea. */
     @SerializedName("subsistemaId") val subsistemaId: Long? = null,
     @SerializedName("subsistemaNombre") val subsistemaNombre: String? = null,
-    /** Backend V61: MOTOR o BOMBA en el par de su línea; null si no es de un par. */
+    /** MOTOR o BOMBA en el par de su línea (backend V61), o VALVULA de la línea (V68); null si no es de una línea. */
     @SerializedName("rolPar") val rolPar: String? = null
 )
 
@@ -30,5 +30,5 @@ fun EquipoDto.toEntity() = EquipoCacheEntity(
     conjuntoIds = (conjuntoIds.orEmpty() + conjuntoId).distinct().joinToString(","),
     subsistemaId = subsistemaId,
     subsistemaNombre = subsistemaNombre?.trim()?.takeIf { it.isNotEmpty() },
-    rolPar = rolPar?.trim()?.uppercase()?.takeIf { it == "MOTOR" || it == "BOMBA" }
+    rolPar = rolPar?.trim()?.uppercase()?.takeIf { it in com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo.ROLES }
 )

@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCambiado
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.L_ACT
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.L_MANT
@@ -57,24 +58,59 @@ data class ResumenLinea(
     val critico: Boolean = false,
     /** Cómo quedó: «Bueno», «Regular» o «Malo» (backend V61); null si no se dijo. */
     val estado: String? = null
-)
+) {
+    val enMalo: Boolean get() = estado == textoEstado(ESTADO_MALO)
+}
 
 /** Un equipo (o conjunto) con lo marcado en él y sus horas; [aviso] cuando falta algo por decir. */
 data class ResumenEquipo(
     val titulo: String,
     val horas: String? = null,
     val lineas: List<ResumenLinea> = emptyList(),
-    val aviso: String? = null
+    val aviso: String? = null,
+    /** Lo que solo se calificó (V68): va aparte de lo intervenido. */
+    val revisados: List<ResumenLinea> = emptyList()
 ) {
-    val conProblema: Boolean get() = lineas.any { it.problema }
+    val conProblema: Boolean get() = (lineas + revisados).any { it.problema }
+
+    /** «Solo revisados: Acople: Bueno, Ejes: Regular», sin los que quedaron en Malo (van en su propia línea). */
+    val textoRevisados: String?
+        get() = revisados.filter { !it.enMalo }.takeIf { it.isNotEmpty() }
+            ?.joinToString(", ", prefix = "Solo revisados: ") { "${it.nombre}: ${it.estado ?: "—"}" }
 }
 
-/** Un repuesto en una línea: «Terminal de ojo 4/0 · 2 unidades · próximo cambio 02/06/2027». */
-internal fun textoRepuesto(r: RepuestoCambiado): String {
+/**
+ * Un repuesto en una línea: «Terminal de ojo 4/0 · 2 unidades · próximo cambio 02/06/2027». El escrito a mano
+ * («Otro (escribirlo)») termina en «· por revisar»: queda provisional hasta que lo revisen en la web.
+ */
+internal fun textoRepuesto(r: RepuestoCambiado, cantidad: String = cantidadTexto(r.cantidad, r.unidad)): String {
     // Con «Cambio total» el nombre es el del elemento mismo: repetirlo («Borneras: Borneras») no dice nada.
     val nombre = if (r.elementoCompleto) "Cambio total" else r.nombre
     val proximo = r.proximoCambioFecha?.let { " · próximo cambio ${fechaDiaMesAnio(it)}" }.orEmpty()
-    return "$nombre · ${cantidadTexto(r.cantidad, r.unidad)}$proximo"
+    val porRevisar = if (!r.elementoCompleto && r.repuestoId == null && !r.repuestoOtro.isNullOrBlank()) " · por revisar" else ""
+    return "$nombre · $cantidad$proximo$porRevisar"
+}
+
+/**
+ * Las líneas de los repuestos de un elemento en el resumen. Con [enLosDos] (algo compartido de una línea trabajada en
+ * «Los dos»), el mismo repuesto en el motor y en la bomba es una sola línea con la cantidad de cada uno: «Rodamiento ·
+ * 2 unidades en cada uno (4 en total)» o «… · 2 unidades en el motor y 1 en la bomba (3 en total)» (QA 2026-12-21, 4.ª
+ * ronda); si está en uno solo, dice en cuál: «Rodamiento · 2 unidades · Bomba 1».
+ */
+internal fun lineasRepuestos(
+    filas: List<RepuestoCambiado>,
+    equipos: List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo>,
+    enLosDos: Boolean
+): List<String> = filas.groupBy { it.copy(equipoId = null, cantidad = 0) }.flatMap { (_, delRepuesto) ->
+    if (!enLosDos) return@flatMap delRepuesto.map { textoRepuesto(it) }
+    val rol = { r: RepuestoCambiado -> equipos.firstOrNull { it.id == r.equipoId }?.rolPar }
+    val motor = delRepuesto.singleOrNull { rol(it) == com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo.ROL_MOTOR }
+    val bomba = delRepuesto.singleOrNull { rol(it) == com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo.ROL_BOMBA }
+    if (motor != null && bomba != null && delRepuesto.size == 2) {
+        listOf(textoRepuesto(motor, textoCantidadEnLosDos(motor.cantidad, bomba.cantidad, motor.unidad)))
+    } else delRepuesto.map { r ->
+        listOfNotNull(textoRepuesto(r), r.equipoId?.let { id -> equipos.firstOrNull { it.id == id }?.nombre }).joinToString(" · ")
+    }
 }
 
 /**
@@ -85,33 +121,49 @@ internal fun textoRepuesto(r: RepuestoCambiado): String {
 internal fun resumenPorEquipo(s: CapturaUiState): List<ResumenEquipo> {
     val marcados = s.elementosAEnviar
     val otros = s.otrosAEnviar.distinctBy { it.conjuntoId }.associate { o ->
-        val texto = textoDestino(o.destino)?.let { "${o.texto} ($it)" } ?: o.texto
+        val texto = if (nombreConDestino(o.texto, o.destino) == o.texto) o.texto else "${o.texto} (${textoDestino(o.destino)})"
         o.conjuntoId to (textoEstado(o.estado)?.let { "$texto · $it" } ?: texto)
     }
-    val repuestos = s.repuestosAEnviar.groupBy { MarcaElemento(it.conjuntoId, it.elementoId, it.equipoId, it.subsistemaId) }
-    val horas = s.lecturasAEnviar.associate { it.equipoId to it.horas }
+    val (repuestosOtro, repuestosCatalogo) = s.repuestosAEnviar.partition { it.elementoId == null }
+    val repuestos = repuestosCatalogo.groupBy { MarcaElemento(it.conjuntoId, it.elementoId ?: ELEMENTO_OTRO, it.equipoId, it.subsistemaId).deLaLinea }
+    // Los de un «Otro elemento» van en su línea, con el nombre escrito (y el equipo, en un par).
+    val repuestosDelOtro = repuestosOtro.groupBy { it.conjuntoId }.mapValues { (_, l) ->
+        l.map { r ->
+            val equipo = r.equipoId?.takeIf { r.subsistemaId != null }?.let { id -> s.equiposTodos.firstOrNull { it.id == id }?.nombre }
+            listOfNotNull(textoRepuesto(r), equipo).joinToString(" · ")
+        }
+    }
+    val horas = s.horasPorEquipo
     val grupos = s.gruposElementos
     val porEquipo = grupos.mapIndexed { i, g ->
         val c = g.conjunto
         val ultimoDelConjunto = grupos.drop(i + 1).none { it.conjunto.id == c.id }
-        val lineas = marcados.filter { it.marca().llaveGrupo == g.llave }.map { m ->
+        val (calificados, trabajados) = marcados.filter { it.marca().llaveGrupo == g.llave }.map { m ->
             val elemento = c.elementos.firstOrNull { it.id == m.elementoId }
             // En un par, el destino dice si fue del motor o de la bomba (lo reparte el servidor igual).
-            val base = elemento?.nombre ?: "Elemento ${m.elementoId}"
-            val nombre = if (g.subsistemaId != null) textoDestino(elemento?.destino)?.let { "$base $it" } ?: base else base
-            ResumenLinea(
+            val base = elemento?.nombre ?: s.nombresVisita[m.elementoId] ?: "Elemento ${m.elementoId}"
+            val nombre = if (g.esDeLinea && elemento?.destino != g.parte) nombreConDestino(base, elemento?.destino) else base
+            m.soloCalificado to ResumenLinea(
                 nombre = if (m.detalle != null) "$nombre (${m.detalle})" else nombre,
                 problema = m.conHallazgo,
                 queSeEncontro = m.hallazgoDetalle,
-                repuestos = repuestos[m.marca()].orEmpty().map(::textoRepuesto),
+                // Con «Los dos», en cuál fue el repuesto de algo compartido («¿En cuál?»); en los dos equipos, una sola
+                // línea con la cantidad de cada uno. Una pieza única (el acoplamiento) no dice equipo: es de los dos.
+                repuestos = lineasRepuestos(
+                    repuestos[m.marca()].orEmpty(), s.equiposTodos,
+                    enLosDos = g.parte == ElementoDeConjunto.AMBOS && textoDestino(elemento?.destino) == null && elemento?.piezaUnica != true
+                ),
                 medidas = textoMedidas(s, m.marca(), m.medidas),
                 critico = m.critico,
                 estado = textoEstado(m.estado)
             )
-        } + listOfNotNull(otros[c.id]?.takeIf { ultimoDelConjunto }?.let { ResumenLinea(it) })
-        ResumenEquipo(g.titulo, s.equipoHorasDe(g)?.let { horas[it.id] }?.let { "${miles(it)} h" }, lineas)
+        }.partition { it.first }
+        val lineas = trabajados.map { it.second } +
+            listOfNotNull(otros[c.id]?.takeIf { ultimoDelConjunto }?.let { ResumenLinea(it, repuestos = repuestosDelOtro[c.id].orEmpty()) })
+        ResumenEquipo(g.titulo, s.equipoHorasDe(g)?.let { horas[it.id] }?.let { "${miles(it)} h" }, lineas, revisados = calificados.map { it.second })
     }
-    val sinElegir = s.conjuntosSinElegir.map { ResumenEquipo(it.nombre, aviso = "Falta decir cuál") }
+    val sinElegir = s.conjuntosSinElegir.map { ResumenEquipo(it.nombre, aviso = "Falta decir cuál") } +
+        s.lineasSinParte.map { (c, l) -> ResumenEquipo("${c.nombre} · ${l.nombre}", aviso = "Falta decir en qué trabajaste") }
     val otroConjunto = s.conjuntoOtro.trim().takeIf { s.conjuntoOtroActivo && it.isNotEmpty() }
         ?.let { ResumenEquipo("Otro", lineas = listOf(ResumenLinea(it))) }
     val sinConjunto = s.elementosSinConjunto.takeIf { it.isNotEmpty() }
@@ -138,7 +190,9 @@ private fun textoMedidas(
         val textos = delGrupo.joinToString(if (grupo != null) "; " else " · ") { v ->
             val c = catalogo[v.medidaId]
             val visita = s.medidasVisita[v.medidaId]
-            textoMedida(c?.nombre ?: visita?.nombre ?: "Medida", c?.unidad ?: visita?.unidad, v.valor)
+            // Fuera del rango se guarda igual (solo avisa): el resumen lo recuerda.
+            val fuera = if (c != null && fueraDeRango(c, v.valor)) " (fuera de rango)" else ""
+            textoMedida(c?.nombre ?: visita?.nombre ?: "Medida", c?.unidad ?: visita?.unidad, v.valor) + fuera
         }
         if (grupo != null) "$grupo: $textos" else textos
     }
@@ -278,6 +332,16 @@ private fun BloqueEquipo(e: ResumenEquipo) {
                     }
                 }
             }
+        }
+        // Lo que solo se calificó, aparte: en gris, y en rojo lo que quedó en Malo.
+        e.textoRevisados?.let {
+            Text(it, color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        e.revisados.filter { it.enMalo }.forEach { l ->
+            Text(
+                "Solo revisado: ${l.nombre}: ${l.estado}" + if (l.problema) l.queSeEncontro?.let { " · $it" }.orEmpty() else "",
+                color = SubestacionColors.Red, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp
+            )
         }
     }
 }

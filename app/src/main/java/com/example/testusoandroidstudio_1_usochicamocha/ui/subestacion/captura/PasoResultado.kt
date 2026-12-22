@@ -1,6 +1,9 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,20 +23,46 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.Sub
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionShapes
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionType
 
+/** El bloque «¿Cómo quedó?» en la lista del paso: su clave y su lugar (resultado, dónde está el problema, estado). */
+private const val CLAVE_ITEM_ESTADO = "estado"
+private const val INDICE_ITEM_ESTADO = 2
+
 /**
  * Paso «Resultado»: resultado de la visita, «¿Dónde está el problema?», componentes críticos y
  * observaciones. Salió de CapturaScreen.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun PasoResultado(uiState: CapturaUiState, viewModel: CapturaViewModel) {
-    LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
+internal fun PasoResultado(uiState: CapturaUiState, viewModel: CapturaViewModel, irAlPendiente: Int = 0, onIrAlPendiente: () -> Unit = {}) {
+    val lista = rememberLazyListState()
+    val primeraPendiente = remember { BringIntoViewRequester() }
+    // «Falta: estado de N elementos ↑» (el botón o el aviso del bloque): lleva al primero sin calificar.
+    // Al volver al paso no se repite el último toque: solo los nuevos.
+    var atendido by remember { mutableIntStateOf(irAlPendiente) }
+    LaunchedEffect(irAlPendiente) {
+        if (irAlPendiente == atendido) return@LaunchedEffect
+        atendido = irAlPendiente
+        if (!uiState.faltaEstado) return@LaunchedEffect
+        if (lista.layoutInfo.visibleItemsInfo.none { it.key == CLAVE_ITEM_ESTADO }) lista.animateScrollToItem(INDICE_ITEM_ESTADO)
+        primeraPendiente.bringIntoView()
+    }
+    if (uiState.confirmarConforme) {
+        AlertDialog(
+            onDismissRequest = { viewModel.onConfirmarConforme(false) },
+            title = { Text("¿Cambiar a Conforme?") },
+            text = { Text("Si cambias a Conforme se borra dónde está el problema y lo que escribiste. ¿Cambiar?") },
+            confirmButton = { TextButton(onClick = { viewModel.onConfirmarConforme(true) }) { Text("Sí, cambiar") } },
+            dismissButton = { TextButton(onClick = { viewModel.onConfirmarConforme(false) }) { Text("No, dejarlo") } }
+        )
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(20.dp), state = lista, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        item(key = "resultado") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SubestacionType.SectionLabel("Resultado")
                 val opciones = listOf(
                     Triple("CONFORME", "Conforme", "Sin novedades, queda operativo"),
                     Triple("CON_HALLAZGOS", "Con hallazgos", "Funciona, pero hay algo que reportar"),
-                    Triple("REQUIERE_INTERVENCION", "Requiere intervención", "")
+                    Triple("REQUIERE_INTERVENCION", "Requiere intervención", "Hay que volver a trabajar: queda como hallazgo para programarlo")
                 )
                 opciones.forEach { (valor, label, hint) ->
                     val on = uiState.resultado == valor
@@ -60,14 +89,21 @@ internal fun PasoResultado(uiState: CapturaUiState, viewModel: CapturaViewModel)
             }
         }
         // Con hallazgo: dónde está el problema, sobre lo que marcó en «¿Qué se intervino?».
-        item { EstadoElementos(uiState, viewModel) }
-        item { DondeProblema(uiState, viewModel) }
+        item(key = "donde") { DondeProblema(uiState, viewModel) }
+        item(key = CLAVE_ITEM_ESTADO) { EstadoElementos(uiState, viewModel, primeraPendiente, onIrAlPendiente) }
         // Pregunta 21 (las disciplinas que la usan): aparte del resultado, también en Conforme.
         item { ComponenteCritico(uiState, viewModel) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    SubestacionType.SectionLabel("Observaciones")
+                    // Opcionales con Conforme; con hallazgo (o sin resultado todavía) se dice de entrada que se piden.
+                    SubestacionType.SectionLabel(
+                        when {
+                            !uiState.observacionesObligatorias -> "Observaciones (opcional)"
+                            uiState.resultado.isBlank() -> "Observaciones · obligatorias si hay hallazgo"
+                            else -> "Observaciones *"
+                        }
+                    )
                     Text("${uiState.observaciones.length}/500", color = SubestacionColors.TextQuaternary, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                 }
                 if (uiState.observacionesRapidas.isNotEmpty()) Text(
@@ -100,8 +136,16 @@ internal fun PasoResultado(uiState: CapturaUiState, viewModel: CapturaViewModel)
                     placeholder = { Text("Agrega detalle o escribe algo distinto…") },
                     shape = SubestacionShapes.Input,
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = SubestacionColors.Purple, unfocusedBorderColor = SubestacionColors.PurpleBorder),
+                    isError = uiState.faltaObservaciones && uiState.resultado.isNotBlank(),
                     modifier = Modifier.fillMaxWidth().height(120.dp)
                 )
+                // Junto al campo, no solo en el botón.
+                if (uiState.faltaObservaciones && uiState.resultado.isNotBlank()) {
+                    Text(
+                        "Escribe las observaciones: solo con Conforme se pueden dejar vacías.",
+                        color = SubestacionColors.Red, fontWeight = FontWeight.SemiBold, fontSize = 12.sp
+                    )
+                }
             }
         }
     }

@@ -19,11 +19,13 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.model.usaInterven
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.usaRepuestos
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.usaCriticos
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.usaEstado
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.usaEquipos
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaCatalogo
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaDetalle
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.LecturaHoras
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCambiado
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerEquiposUseCase
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido
@@ -168,12 +170,22 @@ data class CapturaUiState(
     val equiposElegidos: Map<Long, Set<Long>> = emptyMap(),
     /** «¿Cuál línea?» en los conjuntos por par (backend V61): conjunto → líneas elegidas. */
     val lineasElegidas: Map<Long, Set<Long>> = emptyMap(),
+    /** «¿En qué trabajaste?» en cada línea con motor y bomba: (conjunto, línea) → MOTOR, BOMBA o AMBOS. */
+    val partesLinea: Map<Pair<Long, Long>, String> = emptyMap(),
     /** «¿De cuál es?» del «Otro elemento» en un conjunto por par: conjunto → MOTOR, BOMBA o AMBOS. */
     val otrosDestino: Map<Long, String> = emptyMap(),
     /** Elementos de paso aparte (alineación láser) a los que se respondió «No»; con «Sí» quedan marcados. */
     val pasoPropioNo: Set<MarcaElemento> = emptySet(),
-    /** Cómo quedó cada elemento marcado (backend V61): BUENO, REGULAR o MALO. */
+    /** Cómo quedó cada elemento de lo intervenido, marcado o no (backend V61 y V68): BUENO, REGULAR o MALO. */
     val estados: Map<MarcaElemento, String> = emptyMap(),
+    /**
+     * Al editar: los grupos (conjunto y equipo o línea) que ya traía la visita, y lo que traía calificado. Una visita
+     * de antes de V68 solo calificaba lo marcado: en sus grupos no se exige lo demás (misma regla del servidor).
+     */
+    val gruposVisita: Set<Triple<Long, Long?, Long?>> = emptySet(),
+    val calificadosVisita: Set<MarcaElemento> = emptySet(),
+    /** Al editar: conjuntos que la visita traía sin ningún elemento. */
+    val conjuntosVisitaVacios: Set<Long> = emptySet(),
     /** Cómo quedó el «Otro elemento» de cada conjunto. */
     val estadosOtro: Map<Long, String> = emptyMap(),
     /** «¿Otro componente? Escribe cuál» (P2, backend V61): el crítico que no está entre lo marcado. */
@@ -198,9 +210,13 @@ data class CapturaUiState(
     val criticos: Set<MarcaElemento> = emptySet(),
     /** Al editar: nombre y unidad de las medidas que trae la visita (para las que el teléfono ya no tiene). */
     val medidasVisita: Map<Long, MedidaDetalle> = emptyMap(),
+    /** Al editar: nombre de los elementos que trae la visita (para los que el teléfono ya no tiene). */
+    val nombresVisita: Map<Long, String> = emptyMap(),
 
     // Paso 3 — Resultado
     val resultado: String = "",
+    /** Tocó Conforme teniendo ya datos del problema: se le pregunta antes de borrarlos. */
+    val confirmarConforme: Boolean = false,
     val observaciones: String = "",
 
     // Paso 4 — Evidencia
@@ -307,6 +323,13 @@ data class CapturaUiState(
             else -> pasoActual
         }
 
+    /**
+     * Qué se dice cuando la disciplina no tiene actividades: si el teléfono tiene actividades de otras disciplinas el
+     * catálogo ya se sincronizó y a esta le faltan (QA 2026-12-21); con la caché vacía, que aún no se ha sincronizado.
+     */
+    val avisoSinActividades: String
+        get() = avisoSinActividades(actividades)
+
     /** Actividades del catálogo de la disciplina elegida. */
     val actividadesDisciplina: List<ActividadCatalogo>
         get() = actividades.filter { it.disciplina == disciplinaSeleccionada }
@@ -345,19 +368,58 @@ data class CapturaUiState(
     fun equiposDe(conjuntoId: Long): List<EquipoCatalogo> =
         equiposTodos.filter { it.estacionId == estacionId && it.estaEn(conjuntoId) }.sortedWith(compareBy({ it.orden }, { it.nombre }))
 
-    /** Hay que decir cuál: el conjunto tiene varios por estación y en esta hay más de uno cargado. */
-    fun preguntaCual(conjunto: ItemIntervenido): Boolean =
-        !esParConLineas(conjunto) && conjunto.variosEquipos && equiposDe(conjunto.id).size > 1
+    /**
+     * Equipos de la estación de otra especialidad (no están en ningún conjunto de esta disciplina) que se ofrecen en
+     * «¿Cuál …?» para no crear un equipo repetido (QA 2026-12-21). Solo en disciplinas con equipos y fuera de un par.
+     */
+    fun candidatosDe(conjunto: ItemIntervenido): List<EquipoCatalogo> =
+        if (conjunto.esPar || !disciplinas.usaEquipos(disciplinaSeleccionada)) emptyList()
+        else candidatosDeOtraEspecialidad(equipos, estacionId, itemsIntervenidos, disciplinaSeleccionada)
 
-    /** Las líneas con par de un conjunto por par en la estación elegida (backend V61). */
+    /** Qué se pregunta en «¿Cuál …?» de un conjunto (ver [preguntaEquipo]); null = no se pregunta. */
+    fun preguntaEquipoDe(conjunto: ItemIntervenido): PreguntaEquipo? =
+        if (esParConLineas(conjunto)) null else preguntaEquipo(conjunto, equiposDe(conjunto.id), candidatosDe(conjunto))
+
+    /**
+     * Hay que decir cuál: el conjunto tiene varios por estación y en esta hay más de uno cargado, o la estación tiene
+     * equipos de otra especialidad que pueden ser el mismo (ver [preguntaEquipo]).
+     */
+    fun preguntaCual(conjunto: ItemIntervenido): Boolean = preguntaEquipoDe(conjunto) != null
+
+    /** La pista de un equipo de otra especialidad en «¿Cuál …?»: «de Electromecánico». */
+    fun pistaDe(equipo: EquipoCatalogo): String? = pistaEspecialidad(equipo, itemsIntervenidos, disciplinas)
+
+    /**
+     * Las líneas con par de un conjunto por par en la estación elegida (backend V61). Sin ninguna con motor o bomba,
+     * en una visita nueva, la línea nueva ([LINEA_PAR_NUEVA]): el servidor crea el motor y la bomba.
+     */
     fun lineasDe(conjunto: ItemIntervenido): List<LineaPar> =
-        if (!conjunto.esPar) emptyList() else lineasDelPar(equiposDe(conjunto.id))
+        if (!conjunto.esPar) emptyList() else lineasDelConjuntoPar(equiposDe(conjunto.id), conLineaNueva = !esEdicion)
 
-    /** Conjunto por par con alguna línea armada: se marca por línea. Sin líneas, como un conjunto normal. */
+    /** El conjunto por par se marca en la línea nueva: la estación no tiene motor ni bomba (se avisa). */
+    fun esLineaNueva(conjunto: ItemIntervenido): Boolean = lineasDe(conjunto).any { it.nueva }
+
+    /** Conjunto por par con alguna línea (cargada o la nueva): se marca por línea. Sin líneas, como un conjunto normal. */
     fun esParConLineas(conjunto: ItemIntervenido): Boolean = lineasDe(conjunto).isNotEmpty()
 
     /** Hay que decir cuál línea: el conjunto es por par y la estación tiene más de una. */
     fun preguntaLinea(conjunto: ItemIntervenido): Boolean = lineasDe(conjunto).size > 1
+
+    /** Las líneas de un conjunto por par en esta visita: las elegidas o, si no se pregunta, la única. */
+    fun lineasEnVisita(conjunto: ItemIntervenido): List<LineaPar> {
+        val lineas = lineasDe(conjunto)
+        val elegidas = lineasElegidas[conjunto.id].orEmpty()
+        return if (lineas.size > 1) lineas.filter { it.id in elegidas } else lineas
+    }
+
+    /** Lo respondido en «¿En qué trabajaste?» de una línea; null si falta o si no se pregunta (le falta motor o bomba). */
+    fun parteDe(conjuntoId: Long, linea: LineaPar): String? = if (linea.preguntaParte) partesLinea[conjuntoId to linea.id] else null
+
+    /** Líneas con motor y bomba donde falta decir en qué se trabajó: el botón no deja seguir. */
+    val lineasSinParte: List<Pair<ItemIntervenido, LineaPar>>
+        get() = conjuntosMarcados.flatMap { c ->
+            lineasEnVisita(c).filter { it.preguntaParte && parteDe(c.id, it) == null }.map { c to it }
+        }
 
     /**
      * Equipo de un conjunto donde no se pregunta cuál: el único cargado en la estación o, al editar, el
@@ -365,7 +427,7 @@ data class CapturaUiState(
      */
     private fun equipoDelConjunto(conjunto: ItemIntervenido): Long? =
         equiposDe(conjunto.id).singleOrNull()?.id
-            ?: elementosMarcados.firstOrNull { it.conjuntoId == conjunto.id && it.equipoId != null }?.equipoId
+            ?: (elementosMarcados + calificadosVisita).firstOrNull { it.conjuntoId == conjunto.id && it.equipoId != null }?.equipoId
 
     /** Conjuntos marcados donde falta decir cuál equipo: el botón no deja seguir. */
     val conjuntosSinElegir: List<ItemIntervenido>
@@ -382,18 +444,25 @@ data class CapturaUiState(
         get() = conjuntosMarcados.flatMap { c ->
             val lineas = lineasDe(c)
             if (lineas.isNotEmpty()) {
-                // Por par: un grupo por línea (la elegida, o la única). Lo marcado va a la línea.
-                val pregunta = lineas.size > 1
-                val elegidas = lineasElegidas[c.id].orEmpty()
-                lineas.filter { !pregunta || it.id in elegidas }
-                    .map { GrupoElementos(c, null, "${c.nombre} · ${it.nombre}", elegido = pregunta, subsistemaId = it.id) }
+                // Por par: un grupo por línea (la elegida, o la única). Lo marcado va a la línea, en la parte donde se
+                // trabajó; mientras no diga cuál, la línea todavía no muestra elementos.
+                lineasEnVisita(c).filter { !it.preguntaParte || parteDe(c.id, it) != null }.map { l ->
+                    val parte = parteDe(c.id, l)
+                    val solo = l.nombreSolo(parte)?.let { " · $it" }.orEmpty()
+                    GrupoElementos(c, null, "${c.nombre} · ${l.nombre}$solo", elegido = lineas.size > 1, subsistemaId = l.subsistemaId, parte = parte,
+                        tituloLinea = "${c.nombre} · ${l.nombre}", lineaNueva = l.nueva)
+                }
             } else if (preguntaCual(c)) {
                 val elegidos = equiposElegidos[c.id].orEmpty()
-                equiposDe(c.id).filter { it.id in elegidos }.map { GrupoElementos(c, it.id, it.nombre, elegido = true) } +
+                val pregunta = preguntaEquipoDe(c)
+                val opciones = pregunta?.opciones.orEmpty()
+                opciones.filter { it.id in elegidos }.map { GrupoElementos(c, it.id, it.nombre, elegido = true) } +
+                    // «Otro: no está en la lista»: lo marcado queda sin equipo (el servidor crea uno, como antes).
+                    if (EQUIPO_OTRO in elegidos && pregunta?.conOtro == true) listOf(GrupoElementos(c, null, "${c.nombre} · otro equipo", elegido = true))
                     // Al editar una visita de antes de la hoja de vida: lo marcado sin equipo se ve aparte.
-                    listOfNotNull(
+                    else listOfNotNull(
                         GrupoElementos(c, null, "${c.nombre} · sin decir cuál")
-                            .takeIf { elementosMarcados.any { m -> m.conjuntoId == c.id && m.equipoId == null } }
+                            .takeIf { (elementosMarcados + calificadosVisita).any { m -> m.conjuntoId == c.id && m.equipoId == null } }
                     )
             } else {
                 listOf(GrupoElementos(c, equipoDelConjunto(c), c.nombre))
@@ -405,21 +474,74 @@ data class CapturaUiState(
         get() {
             val grupos = gruposElementos
             val enOrden = grupos.flatMap { g ->
-                g.conjunto.elementos.map { g.marca(it.id) }.filter { it in elementosMarcados }
+                g.elementos.map { g.marca(it.id) }.filter { it in elementosMarcados }
             }
-            val claves = grupos.map { it.llave }.toSet()
+            val porLlave = grupos.associateBy { it.llave }
             // Las que ya no están en el catálogo del teléfono (al editar) se conservan al final.
-            return enOrden + elementosMarcados.filter { it.llaveGrupo in claves && it !in enOrden }
+            return enOrden + elementosMarcados.filter { porLlave[it.llaveGrupo]?.admite(it.elementoId) == true && it !in enOrden }
         }
 
     /**
-     * Lo que se envía: solo lo marcado que sigue valiendo, con su texto, su equipo, si ahí está el problema,
-     * si es un componente crítico y sus medidas (normalizadas, sin las vacías).
+     * Lo que se califica en el paso Resultado (V68): todos los elementos de cada grupo elegido, marcados o no y
+     * también los de paso aparte, en el orden de la pantalla; al final de cada grupo, lo que el teléfono ya no tiene
+     * en su catálogo pero venía en la visita. Vacío si la disciplina no pide el estado.
+     */
+    val marcasPorCalificar: List<MarcaElemento>
+        get() = if (!conEstado) emptyList() else gruposElementos.flatMap { g ->
+            // En un par, lo compartido aunque no se haya trabajado; lo propio del otro equipo no (decisión 2026-12-21).
+            val delCatalogo = g.elementosPorCalificar.map { g.marca(it.id) }
+            val conocidos = g.conjunto.elementos.map { it.id }.toSet()
+            // Lo que el teléfono ya no tiene en su catálogo (al editar) sigue saliendo.
+            delCatalogo + (elementosMarcados + estados.keys)
+                .filter { it.llaveGrupo == g.llave && it !in delCatalogo && it.elementoId !in conocidos }
+        }
+
+    /** Lo que se calificó sin haberlo marcado: viaja con intervenido = false. */
+    val soloCalificadas: List<MarcaElemento>
+        get() = marcasPorCalificar.filter { it !in elementosMarcados && it in estados }
+
+    /**
+     * Lo que falta calificar para poder terminar. Los marcados, siempre. Los demás también, salvo al editar un grupo
+     * que la visita ya traía: ahí solo lo que ya estaba calificado.
+     */
+    val marcasSinEstado: List<MarcaElemento>
+        get() {
+            val todas = marcasPorCalificar
+            val tocados = todas.filter { it in elementosMarcados || it in estados }.map { it.llaveGrupo }.toSet()
+            return todas.filter { m ->
+                m !in estados && (m in elementosMarcados || when {
+                    m.llaveGrupo in gruposVisita -> m in calificadosVisita
+                    // El conjunto venía sin elementos: se puede dejar así; si se toca, se califica entero.
+                    m.conjuntoId in conjuntosVisitaVacios -> m.llaveGrupo in tocados
+                    else -> true
+                })
+            }
+        }
+
+    /** La parte que viaja con una marca: la de su línea; null fuera de un par o si la línea no tiene los dos. */
+    private fun parteDeMarca(m: MarcaElemento): String? = gruposElementos.firstOrNull { it.llave == m.llaveGrupo }?.parte
+
+    /** Lo que se trabajó en la visita (sin lo que solo se calificó). */
+    val elementosIntervenidos: List<ElementoMarcado> get() = elementosAEnviar.filterNot { it.soloCalificado }
+
+    /**
+     * Lo que se envía: lo marcado que sigue valiendo, con su texto, su equipo, si ahí está el problema, si es un
+     * componente crítico y sus medidas (normalizadas, sin las vacías); y, donde se pide el estado, lo que solo se
+     * calificó (intervenido = false), con su estado y, si quedó Malo, su problema.
      */
     val elementosAEnviar: List<ElementoMarcado>
         get() {
             val conProblema = problemasEfectivos
             val criticosAqui = criticosEfectivos
+            val calificadas = soloCalificadas.map { m ->
+                val aqui = m in conProblema
+                ElementoMarcado(
+                    m.conjuntoId, m.elementoId, equipoId = m.equipoId, conHallazgo = aqui,
+                    hallazgoDetalle = if (aqui) detallesProblema[m]?.trim()?.takeIf { it.isNotEmpty() } else null,
+                    estado = estados[m], subsistemaId = m.subsistemaId, intervenido = false,
+                    parte = parteDeMarca(m)
+                )
+            }
             return marcasValidas.map { m ->
                 val aqui = m in conProblema
                 ElementoMarcado(
@@ -428,9 +550,12 @@ data class CapturaUiState(
                     critico = m in criticosAqui,
                     medidas = medidasAEnviar(m),
                     estado = if (conEstado) estados[m] else null,
-                    subsistemaId = m.subsistemaId
+                    subsistemaId = m.subsistemaId,
+                    // Siempre explícito donde se pide el estado: al editar, null conservaría lo que tenía el servidor.
+                    intervenido = if (conEstado) true else null,
+                    parte = parteDeMarca(m)
                 )
-            }
+            } + calificadas
         }
 
     /** El elemento marcado como está en el catálogo del teléfono (con sus medidas); null si ya no está. */
@@ -462,7 +587,7 @@ data class CapturaUiState(
      * grupo de lo intervenido que los tiene. No salen en «¿Qué elementos revisaste?».
      */
     val elementosPasoPropio: List<Pair<GrupoElementos, com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto>>
-        get() = gruposElementos.flatMap { g -> g.conjunto.elementos.filter { it.pasoPropio }.map { g to it } }
+        get() = gruposElementos.flatMap { g -> g.elementos.filter { it.pasoPropio }.map { g to it } }
 
     /** Algún elemento de paso aparte sin responder Sí o No: el botón no deja seguir. */
     val faltaPasoPropio: Boolean
@@ -487,9 +612,18 @@ data class CapturaUiState(
             return elegidosEntreLoMarcado(marcasValidas, criticos)
         }
 
-    /** El crítico escrito que se envía: solo con Sí. */
+    /** El crítico escrito que se envía: solo con Sí; si ya se había escrito antes, con aquel nombre. */
     val criticoOtroAEnviar: String?
-        get() = criticoOtro.trim().takeIf { conCriticos && componenteCritico && it.isNotEmpty() }
+        get() = criticoOtro.trim().takeIf { conCriticos && componenteCritico && it.isNotEmpty() }?.let { criticoYaExiste ?: it }
+
+    /** El mismo componente escrito antes con otras tildes, mayúsculas o espacios: se guarda con ese nombre. null = no hay. */
+    val criticoYaExiste: String?
+        get() {
+            val escrito = criticoOtro.trim()
+            if (escrito.isEmpty()) return null
+            return criticosFrecuentes[disciplinaSeleccionada].orEmpty()
+                .firstOrNull { claveNombre(it) == claveNombre(escrito) }?.takeIf { it != escrito }
+        }
 
     /**
      * Hasta 5 componentes críticos escritos antes en la disciplina: los que contienen lo que se va escribiendo
@@ -517,56 +651,185 @@ data class CapturaUiState(
     val otrosConTexto: List<Long>
         get() = otrosElementosActivos.filter { it in conjuntosSeleccionados && !otrosElementos[it].isNullOrBlank() }
 
-    /** Todo o nada (el servidor lo exige): falta el estado de algún elemento marcado o de un «Otro». */
-    val faltaEstado: Boolean
-        get() = conEstado && (marcasValidas.any { it !in estados } || otrosConTexto.any { it !in estadosOtro })
+    /** Cuántos elementos faltan por calificar, con los «Otro» escritos. */
+    val estadosQueFaltan: Int
+        get() = if (!conEstado) 0 else marcasSinEstado.size + otrosConTexto.count { it !in estadosOtro }
 
-    /** El resultado reporta algo (no es Conforme): hay que decir dónde. */
-    val conProblema: Boolean get() = resultado.isNotBlank() && resultado != "CONFORME"
+    /** Es obligatorio (el servidor también lo exige): falta el estado de algún elemento o de un «Otro». */
+    val faltaEstado: Boolean get() = estadosQueFaltan > 0
 
     /**
-     * Dónde está el problema: lo que el operario señaló entre lo marcado. Con un solo elemento marcado
-     * no se pregunta: el problema queda ahí. En Conforme, en ninguno.
+     * En el paso Resultado lo primero que falta es el estado («Falta: estado de N elementos ↑»): tocar el botón lleva
+     * al primero sin calificar (QA 2026-12-21, 3.ª ronda).
+     */
+    val botonLlevaAlEstado: Boolean get() = resultado.isNotBlank() && !faltaDondeProblema && !faltaQueEncontro && faltaEstado
+
+    /** Hay filas de «¿Cómo quedó?» sin calificar: se ofrece «Marcar todo Bueno». */
+    val haySinCalificar: Boolean
+        get() = conEstado && (partesPorCalificar.any { it.marca !in estados } || otrosConTexto.any { it !in estadosOtro })
+
+    /** Los que quedaron en Malo, por nombre (para avisar si el resultado es Conforme). */
+    val nombresEnMalo: List<String>
+        get() = if (!conEstado) emptyList() else
+            partesPorCalificar.filter { estados[it.marca] == ESTADO_MALO }.map { it.elementoNombre } +
+                otrosConTexto.filter { estadosOtro[it] == ESTADO_MALO }.map { otrosElementos[it].orEmpty().trim() }
+
+    /** Quedó Conforme con algo en Malo: se avisa, no se bloquea. */
+    val avisoConformeConMalo: String?
+        get() = nombresEnMalo.takeIf { resultado == RESULTADO_CONFORME && it.isNotEmpty() }
+            ?.let { "Pusiste ${it.distinct().joinToString(", ")} en Malo. ¿Seguro que quedó Conforme?" }
+
+    /**
+     * Las observaciones son obligatorias salvo con Conforme (QA 2026-12-21). Sin resultado todavía también: se marca
+     * de entrada, para que no se entere solo por el botón.
+     */
+    val observacionesObligatorias: Boolean get() = resultado != RESULTADO_CONFORME
+
+    /** Falta escribir las observaciones (con un resultado que las pide). */
+    val faltaObservaciones: Boolean get() = observacionesObligatorias && observaciones.isBlank()
+
+    /** Lo que viaja: con Conforme y nada escrito, cadena vacía (el servidor lo acepta solo con Conforme). */
+    val observacionesAEnviar: String get() = if (observaciones.isBlank()) "" else observaciones
+
+    /** El resultado reporta algo (no es Conforme): hay que decir dónde. */
+    val conProblema: Boolean get() = resultado.isNotBlank() && resultado != RESULTADO_CONFORME
+
+    /**
+     * Dónde puede estar el problema: lo marcado y, aunque no se haya marcado, lo que se calificó en Malo.
+     */
+    val candidatosProblema: List<MarcaElemento>
+        get() = marcasValidas + soloCalificadas.filter { estados[it] == ESTADO_MALO }
+
+    /** Ya hay algo del problema señalado o escrito (se perdería al cambiar a Conforme). */
+    val hayDatosDelProblema: Boolean
+        get() = conProblema && conIntervenido && candidatosProblema.any { it in problemas || !detallesProblema[it].isNullOrBlank() }
+
+    /**
+     * Dónde está el problema: lo que el operario señaló entre lo marcado y lo que puso en Malo. Con un solo
+     * elemento no se pregunta: el problema queda ahí. En Conforme, en ninguno.
      */
     val problemasEfectivos: Set<MarcaElemento>
         get() {
             if (!conProblema || !conIntervenido) return emptySet()
-            return elegidosEntreLoMarcado(marcasValidas, problemas)
+            return elegidosEntreLoMarcado(candidatosProblema, problemas)
         }
 
     /** «¿Qué le encontraste?» es obligatorio en cada elemento con problema (el servidor lo sigue aceptando vacío). */
     val faltaQueEncontro: Boolean
         get() = problemasEfectivos.any { detallesProblema[it].isNullOrBlank() }
 
-    /** Con hallazgo y varios elementos marcados, falta señalar al menos uno. */
+    /** Con hallazgo y varios elementos donde puede estar, falta señalar al menos uno. */
     val faltaDondeProblema: Boolean
-        get() = conProblema && conIntervenido && marcasValidas.size > 1 && problemasEfectivos.isEmpty()
+        get() = conProblema && conIntervenido && candidatosProblema.size > 1 && problemasEfectivos.isEmpty()
 
-    /** Las partes del paso «Repuestos»: lo marcado en el paso anterior, con su grupo. */
-    val partesMarcadas: List<ParteMarcada>
+    /** Lo marcado en «¿Qué se intervino?», con su grupo. */
+    val partesMarcadas: List<ParteMarcada> get() = partesDe(marcasValidas)
+
+    /**
+     * Las partes del paso «Repuestos»: lo marcado, sin lo de paso propio (la alineación láser tiene su paso con sus
+     * medidas). En una línea con motor y bomba cada una lleva el equipo al que va el repuesto; con «Los dos», lo
+     * compartido (acoplamiento) sale una sola vez y va al motor (QA 2026-12-21, 3.ª ronda; ver [partesDeLinea]).
+     */
+    val partesDeRepuestos: List<ParteMarcada>
+        get() = partesMarcadas.filter { elementoDe(it.marca)?.pasoPropio != true }.flatMap { p ->
+            val linea = p.grupo.parte?.let { _ -> lineasDe(p.grupo.conjunto).firstOrNull { it.id == p.grupo.subsistemaId } }
+                ?: return@flatMap listOf(p)
+            partesDeLinea(p, linea, elementoDe(p.marca)?.destino)
+        } + partesOtroElemento
+
+    /**
+     * Una parte de una línea con motor y bomba, por equipo: lo propio de uno, en ese; lo compartido con «Motor» o
+     * «Bomba», en ese; lo compartido con «Los dos», una sola vez («X (motor-bomba)») en el motor, y cada repuesto dice
+     * en cuál fue con «¿En cuál? Motor · Bomba» (decisión 2026-12-21). Si una visita que se edita trae el mismo repuesto
+     * en los dos equipos, el de la bomba queda en su propia fila (ver [repuestosCompartidosAlMotor]).
+     */
+    private fun partesDeLinea(p: ParteMarcada, linea: LineaPar, destinoElemento: String?): List<ParteMarcada> {
+        val compartido = destinoElemento == null || destinoElemento == ElementoDeConjunto.AMBOS
+        if (compartido && p.grupo.parte == ElementoDeConjunto.AMBOS) {
+            val motor = linea.motor ?: linea.bomba
+                ?: return listOf(p)
+            // Una sola pieza del motor y la bomba (el acoplamiento): va al motor sin preguntar «¿En cuál?» (QA 4.ª ronda).
+            val piezaUnica = elementoDe(p.marca)?.piezaUnica == true
+            val opciones = if (linea.completa && !piezaUnica) listOfNotNull(linea.motor, linea.bomba) else emptyList()
+            val unica = p.copy(marca = p.marca.copy(equipoId = motor.id), compartidoDelPar = true, opcionesEquipo = opciones)
+            val bomba = linea.bomba?.takeIf { it.id != motor.id && repuestosElegidos[p.marca.copy(equipoId = it.id)].orEmpty().isNotEmpty() }
+            return listOf(unica) + listOfNotNull(bomba?.let { p.copy(marca = p.marca.copy(equipoId = it.id), equipoNombre = it.nombre) })
+        }
+        val destino = destinoElemento?.takeIf { it != ElementoDeConjunto.AMBOS } ?: p.grupo.parte
+        return linea.equiposDe(destino).map { p.copy(marca = p.marca.copy(equipoId = it.id), equipoNombre = it.nombre) }
+    }
+
+    /**
+     * Los «Otro elemento» escritos, como partes del paso «Repuestos» (QA 2026-12-21): su marca lleva [ELEMENTO_OTRO]
+     * y no tienen catálogo, así que solo se puede «Cambio total» u «Otro». En un par, como lo marcado ([partesDeLinea]).
+     */
+    val partesOtroElemento: List<ParteMarcada>
         get() {
-            val grupos = gruposElementos.associateBy { it.llave }
-            return marcasValidas.mapNotNull { m ->
-                val g = grupos[m.llaveGrupo] ?: return@mapNotNull null
-                val e = g.conjunto.elementos.firstOrNull { it.id == m.elementoId }
-                val nombre = e?.nombre ?: "Elemento ${m.elementoId}"
-                ParteMarcada(m, g, nombre, e?.repuestos.orEmpty(),
-                    com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo(0, nombre, vidaUtilMeses = e?.vidaCompletoMeses, vidaUtilHoras = e?.vidaCompletoHoras),
-                    listaNombre = e?.listaRepuestosNombre)
+            val grupos = gruposElementos
+            return otrosAEnviar.flatMap { o ->
+                val delConjunto = grupos.filter { it.conjunto.id == o.conjuntoId && it.subsistemaId == o.subsistemaId }
+                val unico = delConjunto.singleOrNull()
+                // Con varios equipos elegidos el «Otro elemento» no dice de cuál es: va sin equipo, con el título del conjunto.
+                val grupo = unico ?: delConjunto.firstOrNull()?.let { GrupoElementos(it.conjunto, null, it.conjunto.nombre) }
+                    ?: return@flatMap emptyList()
+                val base = ParteMarcada(
+                    MarcaElemento(o.conjuntoId, ELEMENTO_OTRO, unico?.equipoId, o.subsistemaId), grupo, o.texto, emptyList(),
+                    elementoOtro = true
+                )
+                val linea = grupo.parte?.let { _ -> lineasDe(grupo.conjunto).firstOrNull { it.id == grupo.subsistemaId } }
+                    ?: return@flatMap listOf(base)
+                partesDeLinea(base, linea, o.destino)
             }
+        }
+
+    /** Las filas de «¿Cómo quedó cada elemento?»: todos los elementos de lo elegido. */
+    val partesPorCalificar: List<ParteMarcada> get() = deTodaLaLinea(partesDe(marcasPorCalificar))
+
+    /** Las opciones de «¿Dónde está el problema?». */
+    val partesConPosibleProblema: List<ParteMarcada> get() = deTodaLaLinea(partesDe(candidatosProblema))
+
+    /** Donde salen elementos del motor y de la bomba, el título es el de la línea aunque se haya trabajado en uno solo. */
+    private fun deTodaLaLinea(partes: List<ParteMarcada>): List<ParteMarcada> = partes.map { p ->
+        p.grupo.tituloLinea?.let { p.copy(grupo = p.grupo.copy(titulo = it)) } ?: p
+    }
+
+    private fun partesDe(marcas: List<MarcaElemento>): List<ParteMarcada> {
+        val grupos = gruposElementos.associateBy { it.llave }
+        return marcas.mapNotNull { m ->
+            val g = grupos[m.llaveGrupo] ?: return@mapNotNull null
+            val e = g.conjunto.elementos.firstOrNull { it.id == m.elementoId }
+            val nombre = e?.nombre ?: nombresVisita[m.elementoId] ?: "Elemento ${m.elementoId}"
+            ParteMarcada(m, g, nombre, e?.repuestos.orEmpty(),
+                com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo(0, nombre, vidaUtilMeses = e?.vidaCompletoMeses, vidaUtilHoras = e?.vidaCompletoHoras),
+                listaNombre = e?.listaRepuestosNombre)
+        }
+    }
+
+    /** Cuántos marcados no se ven en «¿Qué elementos revisaste?» por lo que se está buscando. */
+    val marcadosOcultos: Int
+        get() {
+            if (busquedaElemento.isBlank()) return 0
+            val visibles = conjuntosMarcados.associate { c -> c.id to elementosVisibles(c, busquedaElemento).map { it.id }.toSet() }
+            return marcasValidas.count { elementoDe(it)?.pasoPropio != true && it.elementoId !in visibles[it.conjuntoId].orEmpty() }
         }
 
     /** Los repuestos que se envían (con «Sí» en la pregunta); cada uno en su parte, equipo y cantidad. */
     val repuestosAEnviar: List<RepuestoCambiado>
-        get() = if (cambioRepuestos != true) emptyList() else partesMarcadas.flatMap { p ->
-            repuestosElegidos[p.marca].orEmpty().filter { it.lista }.map { el -> p to el }
-        }.map { (p, el) ->
+        get() = if (cambioRepuestos != true) emptyList() else partesDeRepuestos.flatMap { p ->
+            // «Los dos» (algo compartido del par): una fila por equipo, cada una con su cantidad.
+            repuestosElegidos[p.marca].orEmpty().filter { it.lista }.flatMap { el ->
+                p.cantidadesPorEquipo(el).map { (equipo, cantidad) -> Triple(p, el.copy(cantidad = cantidad), equipo) }
+            }
+        }.map { (p, el, equipo) ->
             val delCatalogo = el.repuestoId?.let { id -> p.repuestos.firstOrNull { it.id == id } }
             val vida = delCatalogo ?: p.completo.takeIf { el.repuestoId == null && el.completo }
             RepuestoCambiado(
-                equipoId = p.marca.equipoId,
+                // Lo compartido de un par con «Los dos»: el equipo elegido en «¿En cuál?».
+                equipoId = equipo,
                 conjuntoId = p.marca.conjuntoId,
-                elementoId = p.marca.elementoId,
+                // Un «Otro elemento» no tiene id: va su texto y el servidor lo crea en el conjunto.
+                elementoId = p.marca.elementoId.takeIf { !p.elementoOtro },
+                elementoOtro = p.elementoNombre.takeIf { p.elementoOtro },
                 // Uno que ya no está entre los botones (al editar un «Por revisar») se manda igual: lo valida el servidor.
                 repuestoId = el.repuestoId,
                 elementoCompleto = el.repuestoId == null && el.completo,
@@ -593,9 +856,14 @@ data class CapturaUiState(
                     .flatMap { listOfNotNull(it.motor?.id, it.bomba?.id) }
                 else listOfNotNull(g.equipoId)
             }.toSet()
-            return todos.filter { it.id in ids && it.estacionId == estacionId &&
-                (it.llevaHoras || conjuntosDisciplina.any { c -> it.estaEn(c.id) && c.llevaHoras }) }
-                .map { equipoDeHoras(it, todos) }
+            // Un equipo de otra especialidad elegido en «¿Cuál …?» pide horas si el conjunto donde se eligió las lleva.
+            val porConjuntoElegido = gruposElementos.filter { it.conjunto.llevaHoras }.mapNotNull { it.equipoId }.toSet()
+            // La línea nueva (la visita crea su motor y su bomba): las horas de su motor, si el conjunto las lleva.
+            val deLineasNuevas = gruposElementos.filter { it.lineaNueva && it.conjunto.llevaHoras }
+                .map { motorLineaNueva(it.conjunto, estacionId) }
+            return (todos.filter { it.id in ids && it.estacionId == estacionId &&
+                (it.llevaHoras || it.id in porConjuntoElegido || conjuntosDisciplina.any { c -> it.estaEn(c.id) && c.llevaHoras }) }
+                .map { equipoDeHoras(it, todos) } + deLineasNuevas)
                 .distinctBy { it.id }
         }
 
@@ -604,6 +872,7 @@ data class CapturaUiState(
      * la línea (sin motor, la bomba). null si el grupo no tiene equipo.
      */
     fun equipoHorasDe(grupo: GrupoElementos): EquipoCatalogo? {
+        if (grupo.lineaNueva) return motorLineaNueva(grupo.conjunto, estacionId)
         val todos = equiposTodos
         val base = grupo.equipoId?.let { id -> todos.firstOrNull { it.id == id } }
             ?: grupo.subsistemaId?.let { l -> lineasDe(grupo.conjunto).firstOrNull { it.id == l }?.let { it.motor ?: it.bomba } }
@@ -613,37 +882,48 @@ data class CapturaUiState(
 
     /** Las horas escritas que valen para una parte marcada (para calcular el próximo cambio por horas). */
     fun horasDe(marca: MarcaElemento): Int? =
-        gruposElementos.firstOrNull { it.llave == marca.llaveGrupo }?.let { equipoHorasDe(it) }
+        // Un repuesto de un par lleva además su equipo: su grupo es el de la línea.
+        gruposElementos.firstOrNull { it.llave == marca.deLaLinea.llaveGrupo }?.let { equipoHorasDe(it) }
             ?.let { horasEscritas[it.id]?.trim()?.toIntOrNull() }
 
-    /** Los equipos que comparten las horas de uno (la bomba de su línea en un par), para decirlo en la pantalla. */
-    fun compartenHoras(equipo: EquipoCatalogo): List<EquipoCatalogo> =
-        equiposTodos.filter { it.id != equipo.id && it.estacionId == equipo.estacionId && equipoDeHoras(it, equiposTodos).id == equipo.id }
+    /**
+     * Los equipos que comparten las horas de uno (la bomba de su línea en un par), para decirlo en la pantalla
+     * («También son las de Bomba 1»). Solo cuando el equipo entra a la visita por una línea de un conjunto por par;
+     * fuera de un par (Eléctrico «Motores») no se dice, salvo que se haya marcado ese otro equipo mismo (la bomba),
+     * porque entonces el campo dice «Horas de Motor 1» y hay que explicar por qué.
+     */
+    fun compartenHoras(equipo: EquipoCatalogo): List<EquipoCatalogo> {
+        val todos = equiposTodos
+        val otros = todos.filter { it.id != equipo.id && it.estacionId == equipo.estacionId && equipoDeHoras(it, todos).id == equipo.id }
+        if (otros.isEmpty()) return otros
+        val porLineaDePar = gruposElementos.any { g -> g.subsistemaId != null && g.conjunto.esPar && equipoHorasDe(g)?.id == equipo.id }
+        if (porLineaDePar) return otros
+        val marcados = gruposElementos.mapNotNull { it.equipoId }.toSet()
+        return otros.filter { it.id in marcados }
+    }
 
-    /** Horas que se envían: las escritas (son opcionales) de los equipos que las piden. */
+    /** Las horas escritas (son opcionales) de los equipos que las piden, por equipo (el motor de una línea nueva con su id del teléfono). */
+    val horasPorEquipo: Map<Long, Int>
+        get() = equiposConHoras.mapNotNull { e -> horasEscritas[e.id]?.trim()?.toIntOrNull()?.let { e.id to it } }.toMap()
+
+    /** Horas que se envían; la del motor de una línea nueva, sin equipo y con su conjunto (ver [lecturaAEnviar]). */
     val lecturasAEnviar: List<LecturaHoras>
-        get() = equiposConHoras.mapNotNull { e -> horasEscritas[e.id]?.trim()?.toIntOrNull()?.let { LecturaHoras(e.id, it) } }
+        get() = horasPorEquipo.map { (id, horas) -> lecturaAEnviar(id, horas) }
 
     /**
-     * Visita nueva: equipos con menos horas que su última lectura. No se aceptan ni confirmándolas (el
-     * horómetro no se devuelve): hay que corregirlas o dejarlas vacías. Al editar no aplica, porque la
-     * última lectura del equipo puede ser la de esta misma visita o una posterior.
+     * Equipos con unas horas raras (menores que la última lectura, o muy altas para los días que pasaron) que el
+     * operario todavía no confirmó con «Sí, está bien». Antes las menores no se aceptaban; ahora se confirman igual
+     * (QA 2026-12-21, 3.ª ronda): el servidor las guarda marcadas como sospechosas.
      */
-    val horasMenoresQueAntes: List<EquipoCatalogo>
-        get() = if (esEdicion) emptyList() else equiposConHoras.filter { e ->
-            horasEscritas[e.id]?.trim()?.toIntOrNull()?.let { horasMenores(it, e) } == true
-        }
-
-    /** Equipos con unas horas raras (muy altas; al editar, también menores) que el operario todavía no confirmó. */
     val horasPorConfirmar: List<EquipoCatalogo>
         get() = equiposConHoras.filter { e ->
             val h = horasEscritas[e.id]?.trim()?.toIntOrNull()
-            h != null && e.id !in horasConfirmadas && avisoHoras(h, e, fecha) != null && e !in horasMenoresQueAntes
+            h != null && e.id !in horasConfirmadas && avisoHoras(h, e, fecha) != null
         }
 
     /** Con «Sí»: alguna parte con «Otro» sin escribir. */
     val repuestoOtroSinTexto: Boolean
-        get() = cambioRepuestos == true && partesMarcadas.any { p -> repuestosElegidos[p.marca].orEmpty().any { it.esOtro && it.otro.isNullOrBlank() } }
+        get() = cambioRepuestos == true && partesDeRepuestos.any { p -> repuestosElegidos[p.marca].orEmpty().any { it.esOtro && it.otro.isNullOrBlank() } }
 
     /**
      * Los «Otro elemento» escritos. En un conjunto por par van con su destino (Motor, Bomba o Los dos) y uno por
@@ -654,24 +934,43 @@ data class CapturaUiState(
             val grupos = gruposElementos
             return otrosElementosActivos.filter { it in conjuntosSeleccionados }.flatMap { c ->
                 val texto = otrosElementos[c]?.trim()?.takeIf { it.isNotEmpty() } ?: return@flatMap emptyList()
-                val lineas = grupos.filter { it.conjunto.id == c && it.subsistemaId != null }.map { it.subsistemaId }
+                val lineas = grupos.filter { it.conjunto.id == c && it.esDeLinea }
+                val destino = destinoDelOtro(c)
                 val estado = if (conEstado) estadosOtro[c] else null
                 if (lineas.isEmpty()) listOf(ElementoOtro(c, texto, estado = estado))
-                else lineas.map { ElementoOtro(c, texto, estado = estado, destino = otrosDestino[c], subsistemaId = it) }
+                // Uno del motor no va a una línea donde solo se trabajó en la bomba.
+                else lineas.filter { !it.soloUnaParte || destino == null || destino == ElementoDeConjunto.AMBOS || destino == it.parte }
+                    .map { ElementoOtro(c, texto, estado = estado, destino = destino, subsistemaId = it.subsistemaId, parte = it.parte) }
             }
+        }
+
+    /** Hay que preguntar «¿De cuál es?» el «Otro elemento»: en alguna línea se trabajó en los dos. Si no, ya se sabe. */
+    fun preguntaDestinoOtro(conjuntoId: Long): Boolean =
+        gruposElementos.any { it.conjunto.id == conjuntoId && it.esDeLinea && !it.soloUnaParte }
+
+    /** A qué va el «Otro elemento»: lo respondido o, si solo se trabajó en una parte, esa. */
+    private fun destinoDelOtro(conjuntoId: Long): String? =
+        if (preguntaDestinoOtro(conjuntoId)) otrosDestino[conjuntoId]
+        else gruposElementos.filter { it.conjunto.id == conjuntoId }.mapNotNull { it.parte }.distinct().let {
+            if (it.size > 1) ElementoDeConjunto.AMBOS else it.firstOrNull()
         }
 
     /** Un «Otro elemento» escrito en un conjunto por par sin decir de cuál es: el botón no deja seguir. */
     val otroSinDestino: Boolean
         get() = otrosElementosActivos.any { c ->
             c in conjuntosSeleccionados && !otrosElementos[c].isNullOrBlank() && otrosDestino[c] == null &&
-                conjuntosMarcados.firstOrNull { it.id == c }?.let { esParConLineas(it) } == true
+                preguntaDestinoOtro(c)
         }
+
+    /** Elementos marcados en «¿Qué elementos revisaste?» (los "Otro" con texto cuentan): lo que dice el
+     * encabezado de esa pregunta y el botón «Continuar · N marcados», sin contar conjuntos ni líneas. */
+    val nElementosMarcados: Int
+        get() = elementosIntervenidos.size + otrosAEnviar.size
 
     /** Cuántas cosas lleva marcadas en «¿Qué se intervino?» (los "Otro" con texto cuentan). */
     val totalIntervenido: Int
         get() = conjuntosSeleccionados.size + (if (conjuntoOtroActivo && conjuntoOtro.isNotBlank()) 1 else 0) +
-            gruposElementos.count { it.elegido } + elementosAEnviar.size +
+            gruposElementos.count { it.elegido } + elementosIntervenidos.size +
             otrosElementosActivos.count { it in conjuntosSeleccionados && !otrosElementos[it].isNullOrBlank() }
 
     private val obsHistorial: List<String>?
@@ -703,7 +1002,26 @@ const val PASO_ACTIVIDAD = "ACTIVIDAD"
 const val PASO_INTERVENIDO = "INTERVENIDO"
 const val PASO_REPUESTOS = "REPUESTOS"
 
-/** Elige cómo quedó un elemento: Malo lo marca en «¿Dónde está el problema?»; al dejar de ser Malo se desmarca. */
+/**
+ * El aviso de una disciplina sin actividades en el teléfono. Sin marca de última sincronización, la señal es la caché:
+ * si hay actividades de otras disciplinas, el catálogo ya llegó y a esta todavía no le crearon ninguna.
+ */
+/**
+ * La disciplina con que arranca una «Actividad no programada» (QA 2026-12-21, 4.ª ronda): la de la última que se
+ * guardó en este teléfono, si todavía se registra desde el móvil y tiene actividades; si no, ninguna ("": el técnico
+ * la elige). Antes arrancaba en Civil, que no tiene actividades.
+ */
+internal fun disciplinaInicialNoProgramada(
+    ultima: String?,
+    actividades: List<ActividadCatalogo>,
+    disciplinas: List<Disciplina>
+): String = ultima?.takeIf { d -> disciplinas.capturaMovil(d) && actividades.any { it.disciplina == d } } ?: ""
+
+internal fun avisoSinActividades(actividades: List<ActividadCatalogo>): String =
+    if (actividades.isEmpty()) "El catálogo de actividades aún no se ha sincronizado."
+    else "Esta disciplina todavía no tiene actividades. Pídele al administrador que las cree en Configuración."
+
+/** Elige cómo quedó un elemento (marcado o no): Malo lo marca en «¿Dónde está el problema?»; al dejar de ser Malo se desmarca. */
 internal fun conEstadoElegido(s: CapturaUiState, marca: MarcaElemento, estado: String): CapturaUiState {
     val antes = s.estados[marca]
     val problemas = when {
@@ -714,6 +1032,48 @@ internal fun conEstadoElegido(s: CapturaUiState, marca: MarcaElemento, estado: S
     return s.copy(estados = s.estados + (marca to estado), problemas = problemas)
 }
 
+/**
+ * «Marcar todo Bueno»: Bueno en lo que todavía no tiene estado (también los «Otro elemento»); lo ya calificado no se
+ * toca (QA 2026-12-21, 3.ª ronda). Bueno no marca ningún problema.
+ */
+internal fun conTodoBueno(s: CapturaUiState): CapturaUiState {
+    if (!s.conEstado) return s
+    val faltan = s.partesPorCalificar.map { it.marca }.filter { it !in s.estados }
+    val otros = s.otrosConTexto.filter { it !in s.estadosOtro }
+    return s.copy(
+        estados = s.estados + faltan.associateWith { ESTADO_BUENO },
+        estadosOtro = s.estadosOtro + otros.associateWith { ESTADO_BUENO }
+    )
+}
+
+/**
+ * Cambia el resultado. A Conforme con datos del problema, primero se pregunta: aceptar los borra ([conformeConfirmado]).
+ */
+internal fun conResultado(s: CapturaUiState, resultado: String): CapturaUiState =
+    if (resultado == RESULTADO_CONFORME && s.hayDatosDelProblema) s.copy(confirmarConforme = true)
+    else s.copy(resultado = resultado, confirmarConforme = false)
+
+/**
+ * «Sí, cambiar»: queda Conforme sin dónde está el problema ni lo que se escribió, y los que estaban en Malo se
+ * vuelven a elegir (en Conforme no deberían estar en Malo).
+ */
+internal fun conformeConfirmado(s: CapturaUiState): CapturaUiState = s.copy(
+    resultado = RESULTADO_CONFORME, confirmarConforme = false,
+    problemas = emptySet(), detallesProblema = emptyMap(),
+    estados = s.estados.filterValues { it != ESTADO_MALO },
+    estadosOtro = s.estadosOtro.filterValues { it != ESTADO_MALO }
+)
+
+/** Quita el estado y el problema de lo que deja de estar en la visita (su conjunto, equipo o línea ya no se eligió). */
+internal fun sinCalificar(s: CapturaUiState, quitar: (MarcaElemento) -> Boolean): CapturaUiState = s.copy(
+    estados = s.estados.filterKeys { !quitar(it) },
+    problemas = s.problemas.filterNot(quitar).toSet(),
+    detallesProblema = s.detallesProblema.filterKeys { !quitar(it) },
+    pasoPropioNo = s.pasoPropioNo.filterNot(quitar).toSet()
+)
+
+const val RESULTADO_CONFORME = "CONFORME"
+
 /** Cómo quedó un elemento (backend V61), en el orden de la pantalla. */
 const val ESTADO_BUENO = "BUENO"
 const val ESTADO_REGULAR = "REGULAR"
@@ -721,6 +1081,9 @@ const val ESTADO_MALO = "MALO"
 internal val ESTADOS_ELEMENTO = listOf(ESTADO_BUENO to "Bueno", ESTADO_REGULAR to "Regular", ESTADO_MALO to "Malo")
 /** Paso de los elementos que se preguntan aparte (alineación láser), después de «¿Qué se intervino?». */
 const val PASO_PROPIO = "PROPIO"
+
+/** El elementoId de la marca de un «Otro elemento» en el paso «Repuestos» (no tiene id: va su texto). */
+const val ELEMENTO_OTRO = -1L
 
 /**
  * Un elemento marcado dentro de un conjunto y, si tiene, de un equipo (la llave de lo marcado, su texto
@@ -735,6 +1098,9 @@ data class MarcaElemento(
 ) {
     /** A qué grupo de «¿Qué elementos revisaste?» pertenece. */
     val llaveGrupo: Triple<Long, Long?, Long?> get() = Triple(conjuntoId, equipoId, subsistemaId)
+
+    /** El elemento al que pertenece un repuesto: en un par, la marca de la línea (el repuesto lleva además su equipo). */
+    val deLaLinea: MarcaElemento get() = if (subsistemaId != null && equipoId != null) copy(equipoId = null) else this
 }
 
 /** La llave de lo marcado que viaja en la cola o en el borrador. */
@@ -890,7 +1256,8 @@ class CapturaViewModel @Inject constructor(
      * ruta de navegación en vez de forzar al wizard a re-consultarlas). Replica
      * `openCita()` del diseño: tipoActividad = INSPECCION si el nombre de la
      * actividad empieza con "Inspecci", si no MANTENIMIENTO; tipoMantenimiento =
-     * CORRECTIVO si la cita está vencida, si no PREVENTIVO. Ambos son solo la
+     * siempre PREVENTIVO: una cita del cronograma es preventiva aunque se haga tarde
+     * (decisión 2026-12-21; antes una vencida salía CORRECTIVO). Ambos son solo la
      * sugerencia inicial: el técnico puede cambiarlos en PasoCita (el backend acepta
      * cualquier tipo en un registro de cita).
      */
@@ -919,7 +1286,7 @@ class CapturaViewModel @Inject constructor(
                 actividadNombre = nombreActividad ?: it.actividadNombre,
                 modoLibre = false,
                 tipoActividad = if (esInspeccion) "INSPECCION" else "MANTENIMIENTO",
-                tipoMantenimiento = if (vencida) "CORRECTIVO" else "PREVENTIVO",
+                tipoMantenimiento = tipoMantenimientoDeCita(),
                 mesProgramado = if (mesProgramado in 1..12) mesProgramado else null,
                 citaVencida = vencida,
                 // Otra cita: lo elegido para la anterior no aplica.
@@ -977,6 +1344,11 @@ class CapturaViewModel @Inject constructor(
                         .groupBy({ m -> m.conjuntoId }, { m -> m.equipoId!! }).mapValues { e -> e.value.toSet() },
                     lineasElegidas = marcas.filter { m -> m.subsistemaId != null }
                         .groupBy({ m -> m.conjuntoId }, { m -> m.subsistemaId!! }).mapValues { e -> e.value.toSet() },
+                    // El problema se señaló en el motor o en la bomba: esa es la parte, y se puede cambiar.
+                    partesLinea = partesDeLasFilas(
+                        orden.dondeProblema.mapNotNull { p -> p.conjuntoId?.let { c -> p.elementoId?.let { e -> FilaDePar(c, e, p.equipoId) } } },
+                        conjuntosCatalogo, equiposCatalogo
+                    ),
                     ordenId = orden.id,
                     orden = orden,
                     programacionId = null,
@@ -1004,7 +1376,14 @@ class CapturaViewModel @Inject constructor(
             val mk = { c: Long, e: Long, eq: Long? -> marcaDeVisita(c, e, eq, conjuntosCatalogo, equiposCatalogo) }
             obtenerDetalleEjecucionUseCase(ejecucionId)
                 .onSuccess { d ->
-                    val marcas = d.elementos.mapNotNull { e -> e.conjuntoId?.let { mk(it, e.id, e.equipoId) } }
+                    val conMarca = d.elementos.mapNotNull { e -> e.conjuntoId?.let { mk(it, e.id, e.equipoId) to e } }
+                    val marcas = conMarca.map { it.first }
+                    val filasMarcadas = d.elementos.mapNotNull { e -> e.conjuntoId?.let { c -> FilaDePar(c, e.id, e.equipoId, e.intervenido) } }
+                    // Lo que solo se calificó (V68) trae su estado, pero no queda marcado. Si en un par una fila se
+                    // trabajó y la otra no, cuenta como marcado.
+                    val intervenidas = conMarca.filter { it.second.intervenido }.map { it.first }.toSet()
+                    val soloCalificadas = marcas.filter { it !in intervenidas }.toSet()
+                    val dePasoPropio = conjuntosCatalogo.flatMap { c -> c.elementos.filter { it.pasoPropio }.map { c.id to it.id } }.toSet()
                     _uiState.update {
                         it.copy(
                             cargandoEdicion = false,
@@ -1033,7 +1412,13 @@ class CapturaViewModel @Inject constructor(
                             conjuntosSeleccionados = d.conjuntos.map { c -> c.id }.toSet(),
                             conjuntoOtroActivo = !d.conjuntoOtro.isNullOrBlank(),
                             conjuntoOtro = d.conjuntoOtro ?: "",
-                            elementosMarcados = d.elementos.mapNotNull { e -> e.conjuntoId?.let { mk(it, e.id, e.equipoId) } }.toSet(),
+                            elementosMarcados = intervenidas,
+                            gruposVisita = marcas.map { m -> m.llaveGrupo }.toSet(),
+                            calificadosVisita = conMarca.filter { (_, e) -> e.estado != null }.map { (m, _) -> m }.toSet(),
+                            conjuntosVisitaVacios = d.conjuntos.map { c -> c.id }.toSet() - marcas.map { m -> m.conjuntoId }.toSet(),
+                            // Uno de paso aparte que solo se calificó: se respondió «No».
+                            pasoPropioNo = soloCalificadas.filter { m -> (m.conjuntoId to m.elementoId) in dePasoPropio }.toSet(),
+                            nombresVisita = d.elementos.associate { e -> e.id to e.nombre },
                             problemas = d.elementos.filter { it.conHallazgo }
                                 .mapNotNull { e -> e.conjuntoId?.let { mk(it, e.id, e.equipoId) } }.toSet(),
                             detallesProblema = d.elementos.filter { it.conHallazgo }
@@ -1048,11 +1433,14 @@ class CapturaViewModel @Inject constructor(
                                 .groupBy({ it.conjuntoId }, { it.equipoId!! }).mapValues { it.value.toSet() },
                             lineasElegidas = marcas.filter { it.subsistemaId != null }
                                 .groupBy({ it.conjuntoId }, { it.subsistemaId!! }).mapValues { it.value.toSet() },
+                            // En qué se trabajó: los equipos con algo trabajado, un repuesto o un elemento compartido.
+                            partesLinea = partesDeLasFilas(filasMarcadas + d.repuestos.mapNotNull { r -> r.conjuntoId?.let { c -> FilaDePar(c, r.elementoId, r.equipoId) } },
+                                conjuntosCatalogo, equiposCatalogo),
                             estados = d.elementos.mapNotNull { e -> e.conjuntoId?.let { c -> e.estado?.let { mk(c, e.id, e.equipoId) to it } } }.toMap(),
                             criticoOtro = d.criticoOtro.orEmpty(),
                             cambioRepuestos = d.repuestos.isNotEmpty(),
                             repuestosElegidos = d.repuestos.filter { it.conjuntoId != null }.groupBy({ r ->
-                                mk(r.conjuntoId!!, r.elementoId, r.equipoId) }) { r -> EleccionRepuesto(
+                                marcaDeRepuesto(r.conjuntoId!!, r.elementoId, r.equipoId, conjuntosCatalogo, equiposCatalogo) }) { r -> EleccionRepuesto(
                                     repuestoId = r.repuestoId,
                                     completo = r.elementoCompleto,
                                     // Sin repuesto ni «completo» (no debería pasar): se muestra como «Otro» con su nombre.
@@ -1080,7 +1468,7 @@ class CapturaViewModel @Inject constructor(
                                 else -> EleccionRetraso()
                             },
                             motivoRetrasoNombreEdicion = d.motivoRetraso
-                        )
+                        ).let(::repuestosCompartidosAlMotor)
                     }
                 }
                 .onFailure { e ->
@@ -1108,6 +1496,27 @@ class CapturaViewModel @Inject constructor(
         // hay nada que comparar.
         revisarBorradorEnDisco("libre")
         viewModelScope.launch { cargarPendientesParaSugerencia() }
+        // Una sola vez (al rotar la pantalla se vuelve a llamar); tras la muerte del proceso ya volvió con su disciplina.
+        if (!borradorRestaurado && !disciplinaPreelegida) {
+            disciplinaPreelegida = true
+            preelegirDisciplinaNoProgramada()
+        }
+    }
+
+    private var disciplinaPreelegida = false
+
+    /**
+     * Arranca sin disciplina y, en cuanto hay actividades en el teléfono, pone la de la última no programada si aún
+     * tiene actividades ([disciplinaInicialNoProgramada]). Si el técnico ya eligió una, o retomó un borrador, no se toca.
+     */
+    private fun preelegirDisciplinaNoProgramada() {
+        _uiState.update { if (it.programacionId == null && it.ordenId == null && !it.esEdicion) it.copy(disciplinaSeleccionada = "") else it }
+        viewModelScope.launch {
+            val ultima = runCatching { tokenManager.getUltimaDisciplinaNoProgramada().first() }.getOrNull() ?: return@launch
+            val s = _uiState.first { it.actividades.isNotEmpty() && it.disciplinas.isNotEmpty() }
+            val inicial = disciplinaInicialNoProgramada(ultima, s.actividades, s.disciplinas)
+            if (inicial.isNotEmpty()) _uiState.update { if (it.disciplinaSeleccionada.isEmpty()) it.copy(disciplinaSeleccionada = inicial) else it }
+        }
     }
 
     // ---- Borrador en disco: no perder lo capturado si se cierra la app o se apaga el teléfono ----
@@ -1205,10 +1614,9 @@ class CapturaViewModel @Inject constructor(
     private fun tipoActividadDeCita(actividadNombre: String): String =
         if (actividadNombre.startsWith("Inspecci", ignoreCase = true)) "INSPECCION" else "MANTENIMIENTO"
 
-    /** PREVENTIVO/CORRECTIVO que le correspondería a una cita según si está vencida —
-     * misma regla que `cargarDesdeCita`. */
-    private fun tipoMantenimientoDeCita(estado: EstadoCita): String =
-        if (estado == EstadoCita.VENCIDA) "CORRECTIVO" else "PREVENTIVO"
+    /** Tipo de mantenimiento que le corresponde a una cita del cronograma: siempre
+     * PREVENTIVO, esté a tiempo o vencida — misma regla que `cargarDesdeCita`. */
+    private fun tipoMantenimientoDeCita(): String = "PREVENTIVO"
 
     /**
      * Coincidencia validada desde 4 puntos — no basta con estación+actividad, porque
@@ -1228,13 +1636,13 @@ class CapturaViewModel @Inject constructor(
             return
         }
         val anioFecha = runCatching { LocalDate.parse(s.fecha).year }.getOrDefault(LocalDate.now().year)
-        val match = citasPendientesCache?.firstOrNull { (cita, estado) ->
+        val match = citasPendientesCache?.firstOrNull { (cita, _) ->
             cita.estacionId == estacionId &&
                 cita.actividadId == actividadId &&
                 cita.mes == s.mesEjecucion &&
                 cita.anio == anioFecha &&
                 tipoActividadDeCita(cita.actividadNombre) == s.tipoActividad &&
-                tipoMantenimientoDeCita(estado) == s.tipoMantenimiento
+                tipoMantenimientoDeCita() == s.tipoMantenimiento
         }
         _uiState.update { it.copy(citaSugerida = match?.first, citaSugeridaEstado = match?.second) }
     }
@@ -1314,7 +1722,7 @@ class CapturaViewModel @Inject constructor(
                 horasConfirmadas = if (otra) emptySet() else it.horasConfirmadas,
                 medidasEscritas = if (otra) emptyMap() else it.medidasEscritas,
                 criticos = if (otra) emptySet() else it.criticos
-            )
+            ).let { s -> if (otra) sinCalificar(s) { true } else s }
         }
         viewModelScope.launch { cargarPendientesParaSugerencia() }
     }
@@ -1357,8 +1765,9 @@ class CapturaViewModel @Inject constructor(
                     horasConfirmadas = emptySet(),
                     medidasEscritas = emptyMap(),
                     componenteCritico = false,
-                    criticos = emptySet()
-                )
+                    criticos = emptySet(),
+                    estadosOtro = emptyMap()
+                ).let { s -> sinCalificar(s) { true } }
             }
         }
     }
@@ -1382,41 +1791,55 @@ class CapturaViewModel @Inject constructor(
                     otrosElementos = s.otrosElementos - id,
                     equiposElegidos = s.equiposElegidos - id,
                     lineasElegidas = s.lineasElegidas - id,
+                    partesLinea = s.partesLinea.filterKeys { it.first != id },
                     otrosDestino = s.otrosDestino - id,
                     repuestosElegidos = s.repuestosElegidos.filterKeys { it.conjuntoId != id },
                     parteAbierta = s.parteAbierta?.takeIf { it.conjuntoId != id },
                     medidasEscritas = s.medidasEscritas.filterKeys { it.conjuntoId != id },
-                    criticos = s.criticos.filterNot { it.conjuntoId == id }.toSet()
-                )
+                    criticos = s.criticos.filterNot { it.conjuntoId == id }.toSet(),
+                    estadosOtro = s.estadosOtro - id
+                ).let { n -> sinCalificar(n) { it.conjuntoId == id } }
             } else {
                 s.copy(conjuntosSeleccionados = s.conjuntosSeleccionados + id)
             }
         }
     }
 
-    /** «¿Cuál motor?»: marca o quita un equipo del conjunto. Al quitarlo se va lo marcado en él. */
+    /**
+     * «¿Cuál motor?»: marca o quita un equipo del conjunto ([EQUIPO_OTRO] = «Otro: no está en la lista»). Al quitarlo
+     * se va lo marcado en él. En un conjunto de uno por estación se elige uno solo: elegir otro quita el anterior.
+     */
     fun onEquipoToggle(conjuntoId: Long, equipoId: Long) {
         _uiState.update { s ->
             val actuales = s.equiposElegidos[conjuntoId].orEmpty()
-            if (equipoId in actuales) {
-                val deEse = { m: MarcaElemento -> m.conjuntoId == conjuntoId && m.equipoId == equipoId }
-                // D10: el mismo equipo puede seguir elegido en otro conjunto; entonces sus horas se quedan.
-                val sigueEnOtro = (s.equiposElegidos - conjuntoId).values.any { equipoId in it }
-                s.copy(
-                    equiposElegidos = s.equiposElegidos + (conjuntoId to (actuales - equipoId)),
-                    elementosMarcados = s.elementosMarcados.filterNot(deEse).toSet(),
-                    detallesElemento = s.detallesElemento.filterKeys { !deEse(it) },
-                    repuestosElegidos = s.repuestosElegidos.filterKeys { !deEse(it) },
-                    parteAbierta = s.parteAbierta?.takeIf { !deEse(it) },
-                    horasEscritas = if (sigueEnOtro) s.horasEscritas else s.horasEscritas - equipoId,
-                    horasConfirmadas = if (sigueEnOtro) s.horasConfirmadas else s.horasConfirmadas - equipoId,
-                    medidasEscritas = s.medidasEscritas.filterKeys { !deEse(it) },
-                    criticos = s.criticos.filterNot(deEse).toSet()
-                )
-            } else {
-                s.copy(equiposElegidos = s.equiposElegidos + (conjuntoId to (actuales + equipoId)))
+            val unoSolo = s.itemsIntervenidos.firstOrNull { it.id == conjuntoId && it.tipo == ItemIntervenido.CONJUNTO }?.variosEquipos == false
+            if (equipoId in actuales) quitarEquipo(s, conjuntoId, equipoId)
+            else {
+                val sinLosOtros = if (unoSolo) actuales.fold(s) { acc, otro -> quitarEquipo(acc, conjuntoId, otro) } else s
+                val ahora = sinLosOtros.equiposElegidos[conjuntoId].orEmpty()
+                sinLosOtros.copy(equiposElegidos = sinLosOtros.equiposElegidos + (conjuntoId to (ahora + equipoId)))
             }
         }
+    }
+
+    /** Quita un equipo elegido en un conjunto y lo marcado en él ([EQUIPO_OTRO]: lo marcado sin equipo). */
+    private fun quitarEquipo(s: CapturaUiState, conjuntoId: Long, equipoId: Long): CapturaUiState {
+        val actuales = s.equiposElegidos[conjuntoId].orEmpty()
+        val delEquipo = equipoId.takeIf { it != EQUIPO_OTRO }
+        val deEse = { m: MarcaElemento -> m.conjuntoId == conjuntoId && m.equipoId == delEquipo }
+        // D10: el mismo equipo puede seguir elegido en otro conjunto; entonces sus horas se quedan.
+        val sigueEnOtro = delEquipo == null || (s.equiposElegidos - conjuntoId).values.any { equipoId in it }
+        return s.copy(
+            equiposElegidos = s.equiposElegidos + (conjuntoId to (actuales - equipoId)),
+            elementosMarcados = s.elementosMarcados.filterNot(deEse).toSet(),
+            detallesElemento = s.detallesElemento.filterKeys { !deEse(it) },
+            repuestosElegidos = s.repuestosElegidos.filterKeys { !deEse(it) },
+            parteAbierta = s.parteAbierta?.takeIf { !deEse(it) },
+            horasEscritas = if (sigueEnOtro) s.horasEscritas else s.horasEscritas - equipoId,
+            horasConfirmadas = if (sigueEnOtro) s.horasConfirmadas else s.horasConfirmadas - equipoId,
+            medidasEscritas = s.medidasEscritas.filterKeys { !deEse(it) },
+            criticos = s.criticos.filterNot(deEse).toSet()
+        ).let { n -> sinCalificar(n, deEse) }
     }
 
     /**
@@ -1432,11 +1855,12 @@ class CapturaViewModel @Inject constructor(
                     elementosMarcados = s.elementosMarcados - marca,
                     pasoPropioNo = s.pasoPropioNo + marca,
                     detallesElemento = s.detallesElemento - marca,
-                    repuestosElegidos = s.repuestosElegidos - marca,
-                    parteAbierta = s.parteAbierta?.takeIf { it != marca },
+                    repuestosElegidos = s.repuestosElegidos.filterKeys { it.deLaLinea != marca },
+                    parteAbierta = s.parteAbierta?.takeIf { it.deLaLinea != marca },
                     medidasEscritas = s.medidasEscritas - marca,
                     criticos = s.criticos - marca,
-                    problemas = s.problemas - marca
+                    // En Malo sigue siendo un problema aunque no se haya trabajado en él.
+                    problemas = if (s.estados[marca] == ESTADO_MALO) s.problemas else s.problemas - marca
                 )
             }
         }
@@ -1450,17 +1874,23 @@ class CapturaViewModel @Inject constructor(
                 val deEsa = { m: MarcaElemento -> m.conjuntoId == conjuntoId && m.subsistemaId == lineaId }
                 s.copy(
                     lineasElegidas = s.lineasElegidas + (conjuntoId to (actuales - lineaId)),
+                    partesLinea = s.partesLinea - (conjuntoId to lineaId),
                     elementosMarcados = s.elementosMarcados.filterNot(deEsa).toSet(),
                     detallesElemento = s.detallesElemento.filterKeys { !deEsa(it) },
                     repuestosElegidos = s.repuestosElegidos.filterKeys { !deEsa(it) },
                     parteAbierta = s.parteAbierta?.takeIf { !deEsa(it) },
                     medidasEscritas = s.medidasEscritas.filterKeys { !deEsa(it) },
                     criticos = s.criticos.filterNot(deEsa).toSet()
-                )
+                ).let { n -> sinCalificar(n, deEsa) }
             } else {
                 s.copy(lineasElegidas = s.lineasElegidas + (conjuntoId to (actuales + lineaId)))
             }
         }
+    }
+
+    /** «¿En qué trabajaste?» de una línea: el motor, la bomba o los dos. */
+    fun onParteLinea(conjuntoId: Long, lineaId: Long, parte: String) {
+        _uiState.update { conParteDeLinea(it, conjuntoId, lineaId, parte) }
     }
 
     fun onElementoToggle(conjuntoId: Long, elementoId: Long, equipoId: Long? = null, subsistemaId: Long? = null) {
@@ -1470,8 +1900,8 @@ class CapturaViewModel @Inject constructor(
                 s.copy(
                     elementosMarcados = s.elementosMarcados - marca,
                     detallesElemento = s.detallesElemento - marca,
-                    repuestosElegidos = s.repuestosElegidos - marca,
-                    parteAbierta = s.parteAbierta?.takeIf { it != marca },
+                    repuestosElegidos = s.repuestosElegidos.filterKeys { it.deLaLinea != marca },
+                    parteAbierta = s.parteAbierta?.takeIf { it.deLaLinea != marca },
                     medidasEscritas = s.medidasEscritas - marca,
                     criticos = s.criticos - marca
                 )
@@ -1516,7 +1946,7 @@ class CapturaViewModel @Inject constructor(
         _uiState.update { s ->
             s.copy(
                 cambioRepuestos = cambio,
-                parteAbierta = if (cambio && s.parteAbierta == null && s.repuestosElegidos.isEmpty()) s.partesMarcadas.firstOrNull()?.marca else s.parteAbierta
+                parteAbierta = if (cambio && s.parteAbierta == null && s.repuestosElegidos.isEmpty()) s.partesDeRepuestos.firstOrNull()?.marca else s.parteAbierta
             )
         }
     }
@@ -1528,6 +1958,16 @@ class CapturaViewModel @Inject constructor(
 
     // En cada parte se pueden marcar varias opciones (como casillas): un repuesto del catálogo,
     // «Se cambió completo» y «Otro», cada una con su cantidad. Tocar una marcada la quita.
+
+    /** «¿En cuál? Motor · Bomba» de un repuesto de algo compartido de un par ([clave] de [EleccionRepuesto]). */
+    fun onRepuestoEquipo(marca: MarcaElemento, clave: String, equipoId: Long) {
+        opciones(marca) { l -> l.map { if (it.clave == clave) it.copy(equipoId = equipoId, ambos = false, cantidadBomba = it.cantidad) else it } }
+    }
+
+    /** «¿En cuál?» = «Los dos»: el mismo repuesto en el motor y en la bomba; la bomba arranca con la misma cantidad. */
+    fun onRepuestoEnLosDos(marca: MarcaElemento, clave: String) {
+        opciones(marca) { l -> l.map { if (it.clave == clave) it.copy(equipoId = null, ambos = true, cantidadBomba = it.cantidad) else it } }
+    }
 
     /** Marca o quita un repuesto del catálogo. */
     fun onRepuestoElegido(marca: MarcaElemento, repuestoId: Long) = alternar(marca, EleccionRepuesto(repuestoId = repuestoId))
@@ -1545,9 +1985,19 @@ class CapturaViewModel @Inject constructor(
         }
     }
 
-    /** «¿Cuántos?» de una opción ([clave] de [EleccionRepuesto]): − y +, entre 1 y [CANTIDAD_MAXIMA]. */
+    /** «¿Cuántos?» de una opción ([clave] de [EleccionRepuesto]): − y +, entre 1 y [CANTIDAD_MAXIMA]. Con «Los dos», la del motor. */
     fun onCantidadRepuesto(marca: MarcaElemento, clave: String, delta: Int) {
-        opciones(marca) { l -> l.map { if (it.clave == clave) it.copy(cantidad = (it.cantidad + delta).coerceIn(1, CANTIDAD_MAXIMA)) else it } }
+        opciones(marca) { l ->
+            l.map {
+                if (it.clave != clave) it
+                else (it.cantidad + delta).coerceIn(1, CANTIDAD_MAXIMA).let { n -> it.copy(cantidad = n, cantidadBomba = if (it.ambos) it.cantidadBomba else n) }
+            }
+        }
+    }
+
+    /** Con «Los dos»: «En la bomba» − y +, entre 1 y [CANTIDAD_MAXIMA]. */
+    fun onCantidadRepuestoBomba(marca: MarcaElemento, clave: String, delta: Int) {
+        opciones(marca) { l -> l.map { if (it.clave == clave) it.copy(cantidadBomba = (it.cantidadBomba + delta).coerceIn(1, CANTIDAD_MAXIMA)) else it } }
     }
 
     private fun alternar(marca: MarcaElemento, opcion: EleccionRepuesto) {
@@ -1588,7 +2038,11 @@ class CapturaViewModel @Inject constructor(
                 s.copy(
                     otrosElementosActivos = s.otrosElementosActivos - conjuntoId,
                     otrosElementos = s.otrosElementos - conjuntoId,
-                    otrosDestino = s.otrosDestino - conjuntoId
+                    otrosDestino = s.otrosDestino - conjuntoId,
+                    estadosOtro = s.estadosOtro - conjuntoId,
+                    // Y los repuestos que tuviera en «Repuestos» (si no, volverían al abrirlo otra vez).
+                    repuestosElegidos = s.repuestosElegidos.filterKeys { !(it.conjuntoId == conjuntoId && it.elementoId == ELEMENTO_OTRO) },
+                    parteAbierta = s.parteAbierta?.takeIf { !(it.conjuntoId == conjuntoId && it.elementoId == ELEMENTO_OTRO) }
                 )
             } else {
                 s.copy(otrosElementosActivos = s.otrosElementosActivos + conjuntoId)
@@ -1711,7 +2165,20 @@ class CapturaViewModel @Inject constructor(
     }
 
     fun onResultadoChange(resultado: String) {
-        _uiState.update { it.copy(resultado = resultado) }
+        _uiState.update { conResultado(it, resultado) }
+    }
+
+    /** «Sí, cambiar» / «No, dejarlo» de «Si cambias a Conforme se borra dónde está el problema…». */
+    fun onConfirmarConforme(cambiar: Boolean) {
+        _uiState.update { if (cambiar) conformeConfirmado(it) else it.copy(confirmarConforme = false) }
+    }
+
+    /** Vuelve a un paso anterior por su clave («Márcala en el paso 2»). */
+    fun irAPasoAnterior(paso: String) {
+        _uiState.update { s ->
+            val n = s.pasos.indexOf(paso) + 1
+            if (n in 1 until s.currentStep) s.copy(currentStep = n) else s
+        }
     }
 
     /**
@@ -1722,12 +2189,17 @@ class CapturaViewModel @Inject constructor(
         _uiState.update { conEstadoElegido(it, marca, estado) }
     }
 
+    /** «Marcar todo Bueno» en «¿Cómo quedó?»: solo lo que falta. */
+    fun onMarcarTodoBueno() {
+        _uiState.update { conTodoBueno(it) }
+    }
+
     /** Cómo quedó el «Otro elemento» de un conjunto. */
     fun onEstadoOtro(conjuntoId: Long, estado: String) {
         _uiState.update { it.copy(estadosOtro = it.estadosOtro + (conjuntoId to estado)) }
     }
 
-    /** «¿Dónde está el problema?»: marca o quita un elemento de lo marcado. */
+    /** «¿Dónde está el problema?»: marca o quita uno de los que se ofrecen. */
     fun onProblemaToggle(marca: MarcaElemento) {
         _uiState.update { s -> s.copy(problemas = s.problemas.alternar(marca)) }
     }
@@ -1796,17 +2268,17 @@ class CapturaViewModel @Inject constructor(
         return when (s.pasos.getOrNull(step - 1)) {
             PASO_CITA -> s.fecha.isNotBlank() && s.tipoActividad.isNotBlank() && s.faltaRetraso == null
             // Al editar, el motivo del retraso va en este paso (en una visita nueva sin cita no se pregunta).
-            PASO_CONTEXTO -> s.estacionId != null && s.fecha.isNotBlank() && s.faltaRetraso == null
+            PASO_CONTEXTO -> s.estacionId != null && s.fecha.isNotBlank() && s.faltaRetraso == null && s.disciplinaSeleccionada.isNotBlank()
             PASO_ACTIVIDAD -> s.tipoActividad.isNotBlank() && s.tipoMantenimiento.isNotBlank() &&
                 (if (s.modoLibre) s.descripcionLibre.trim().length > 3 else s.actividadId != null)
             // El conjunto es obligatorio donde la disciplina lo pide; los elementos, siempre opcionales.
-            PASO_INTERVENIDO -> (!s.conjuntoObligatorio || s.hayConjunto) && s.conjuntosSinElegir.isEmpty() &&
+            PASO_INTERVENIDO -> (!s.conjuntoObligatorio || s.hayConjunto) && s.conjuntosSinElegir.isEmpty() && s.lineasSinParte.isEmpty() &&
                 s.medidasConError.none { s.elementoDe(it.first)?.pasoPropio != true } && !s.otroSinDestino
             PASO_PROPIO -> !s.faltaPasoPropio && s.medidasConError.isEmpty()
             PASO_REPUESTOS -> s.cambioRepuestos != null &&
                 (s.cambioRepuestos == false || (s.repuestosAEnviar.isNotEmpty() && !s.repuestoOtroSinTexto)) &&
-                s.horasPorConfirmar.isEmpty() && s.horasMenoresQueAntes.isEmpty()
-            PASO_RESULTADO -> s.resultado.isNotBlank() && s.observaciones.isNotBlank() && !s.faltaDondeProblema && !s.faltaQueEncontro && !s.faltaCritico &&
+                s.horasPorConfirmar.isEmpty()
+            PASO_RESULTADO -> s.resultado.isNotBlank() && !s.faltaObservaciones && !s.faltaDondeProblema && !s.faltaQueEncontro && !s.faltaCritico &&
                 !s.faltaEstado
             PASO_EVIDENCIA -> if (s.esEdicion) s.motivoEdicion.trim().length >= 15
                 else (!s.fotoObligatoria || s.fotos.isNotEmpty())
@@ -1878,7 +2350,7 @@ class CapturaViewModel @Inject constructor(
                 ordenId = s.ordenId,
                 motivoNoCatalogado = if (s.modoLibre) "NO_PROGRAMADO" else null,
                 resultado = s.resultado,
-                observaciones = s.observaciones,
+                observaciones = s.observacionesAEnviar,
                 descripcionLibre = if (s.modoLibre) s.descripcionLibre.trim() else null,
                 disciplina = s.disciplinaSeleccionada,
                 conjuntoIds = if (s.conIntervenido) s.conjuntosSeleccionados.toList() else emptyList(),
@@ -1892,6 +2364,10 @@ class CapturaViewModel @Inject constructor(
                 criticoOtro = if (s.conIntervenido) s.criticoOtroAEnviar else null
             )
             guardarEjecucionLocalUseCase(ejecucion, s.fotos.map { it.toString() })
+            // La próxima «Actividad no programada» arranca con esta disciplina.
+            if (s.programacionId == null && s.ordenId == null) {
+                runCatching { tokenManager.saveUltimaDisciplinaNoProgramada(s.disciplinaSeleccionada) }
+            }
             // Ya está en la cola: el borrador en disco sobra (y no se vuelve a escribir).
             claveBorrador?.let { c -> enFilaDeBorrador { borradoresCaptura.borrar(c) } }
             claveBorrador = null
@@ -1939,7 +2415,7 @@ class CapturaViewModel @Inject constructor(
                 actividadId = if (s.modoLibre) null else s.actividadId,
                 motivoNoCatalogado = if (s.modoLibre) "NO_PROGRAMADO" else null,
                 resultado = s.resultado,
-                observaciones = s.observaciones,
+                observaciones = s.observacionesAEnviar,
                 descripcionLibre = if (s.modoLibre) s.descripcionLibre.trim() else null,
                 motivoEdicion = s.motivoEdicion.trim(),
                 // Eléctrico envía siempre lo marcado ("" o lista vacía = se quitó); Civil no lo envía.

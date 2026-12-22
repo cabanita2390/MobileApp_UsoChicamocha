@@ -99,6 +99,14 @@ interface EjecucionDao {
     @Query("SELECT repuestosJson FROM pending_mant_ejecucion WHERE isSynced = 0 AND descartado = 0 AND repuestosJson != ''")
     fun repuestosEnColaFlow(): Flow<List<String>>
 
+    /**
+     * Las horas leídas en las visitas guardadas en este teléfono (en cola o ya enviadas, de cualquier usuario: el
+     * horómetro es el mismo), con su fecha. La caché de equipos solo trae las del último sync con el servidor; sin
+     * esto, una visita en cola con 1.240 h no avisaba que 1.200 era menos (QA 2026-12-21, 3.ª ronda).
+     */
+    @Query("SELECT fecha, lecturasHorasJson FROM pending_mant_ejecucion WHERE descartado = 0 AND rechazado = 0 AND lecturasHorasJson != ''")
+    fun lecturasHorasFlow(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.LecturasDeVisita>>
+
     @Query("SELECT * FROM pending_mant_ejecucion WHERE programacionId IS NOT NULL AND descartado = 0")
     suspend fun getConCita(): List<EjecucionEntity>
 

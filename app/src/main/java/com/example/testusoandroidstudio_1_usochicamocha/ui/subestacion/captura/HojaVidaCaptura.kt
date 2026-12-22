@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura
 
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.RepuestoCatalogo
@@ -25,8 +26,33 @@ data class GrupoElementos(
     /** El equipo se eligió en «¿Cuál?» (su título siempre se muestra). */
     val elegido: Boolean = false,
     /** Conjunto por par (backend V61): la línea del grupo; lo marcado en él va con ella y el servidor lo reparte. */
-    val subsistemaId: Long? = null
+    val subsistemaId: Long? = null,
+    /** Conjunto por par: en qué se trabajó de la línea (MOTOR, BOMBA o AMBOS); null si la línea no tiene los dos. */
+    val parte: String? = null,
+    /** En un par, el título sin el equipo: para el estado, que se pide del motor y de la bomba. */
+    val tituloLinea: String? = null,
+    /** La línea nueva de un par (la estación no tiene motor ni bomba): sin subsistema ni equipo, lo crea el servidor. */
+    val lineaNueva: Boolean = false
 ) {
+    /** Los elementos que se pueden marcar: con «Motor» o «Bomba», solo los de ese equipo. */
+    val elementos: List<ElementoDeConjunto> get() = conjunto.elementos.filter { esDeLaParte(it, parte) }
+
+    /**
+     * Los elementos que se califican: con «Bomba», todos menos los propios del motor (y al revés). Sin los de paso
+     * propio (la alineación láser): ya tienen su paso con sus medidas (QA 2026-12-21, 3.ª ronda).
+     */
+    val elementosPorCalificar: List<ElementoDeConjunto> get() = conjunto.elementos.filter { !it.pasoPropio && seCalificaEnLaParte(it, parte) }
+
+    /** Es una línea de un par (una cargada o la nueva): lo marcado lleva la parte y el servidor lo reparte. */
+    val esDeLinea: Boolean get() = subsistemaId != null || lineaNueva
+
+    /** Trabajó solo en el motor o solo en la bomba. */
+    val soloUnaParte: Boolean get() = parte == ElementoDeConjunto.MOTOR || parte == ElementoDeConjunto.BOMBA
+
+    /** Un elemento que vale en este grupo: de su parte, o uno que el teléfono ya no tiene en su catálogo (al editar). */
+    fun admite(elementoId: Long): Boolean =
+        conjunto.elementos.firstOrNull { it.id == elementoId }?.let { esDeLaParte(it, parte) } ?: true
+
     /** La llave de un elemento de este grupo. */
     fun marca(elementoId: Long): MarcaElemento = MarcaElemento(conjunto.id, elementoId, equipoId, subsistemaId)
 
@@ -46,7 +72,20 @@ data class EleccionRepuesto(
     val otro: String? = null,
     val cantidad: Int = 1,
     /** Al editar: el nombre que trae el servidor (un «Por revisar» no está entre los botones del teléfono). */
-    val nombreConocido: String? = null
+    val nombreConocido: String? = null,
+    /**
+     * «¿En cuál? Motor · Bomba» de un repuesto de algo compartido de un par con «Los dos» (decisión 2026-12-21): el
+     * equipo elegido. null = el de la parte (el motor de la línea). Ver [ParteMarcada.equipoDe].
+     */
+    val equipoId: Long? = null,
+    /**
+     * «¿En cuál?» = «Los dos» (decisión 2026-12-21): el repuesto se cambió en el motor y en la bomba; viaja como dos
+     * filas, una por equipo, cada una con su cantidad: [cantidad] en el motor y [cantidadBomba] en la bomba (QA
+     * 2026-12-21, 4.ª ronda). Ver [ParteMarcada.cantidadesPorEquipo].
+     */
+    val ambos: Boolean = false,
+    /** Con «Los dos», cuántos en la bomba; al elegir «Los dos» arranca igual a [cantidad]. Sin «Los dos» no se usa. */
+    val cantidadBomba: Int = cantidad
 ) {
     val esOtro: Boolean get() = otro != null
     val elegido: Boolean get() = repuestoId != null || completo || otro != null
@@ -76,8 +115,44 @@ data class ParteMarcada(
     val repuestos: List<RepuestoCatalogo>,
     val completo: RepuestoCatalogo = RepuestoCatalogo(0, elementoNombre),
     /** Lista compartida de donde salen sus repuestos («Rodamientos de bombas», backend V61); null = los suyos. */
-    val listaNombre: String? = null
+    val listaNombre: String? = null,
+    /** En un par, el equipo al que va el repuesto: «Bomba 1». Con los dos, lo compartido sale una vez (ver [compartidoDelPar]). */
+    val equipoNombre: String? = null,
+    /** Un «Otro elemento» escrito a mano: no tiene catálogo (solo «Cambio total» u «Otro»); su marca lleva [ELEMENTO_OTRO]. */
+    val elementoOtro: Boolean = false,
+    /**
+     * Lo compartido de un par con «Los dos» (acoplamiento, rodamientos…): sale una sola vez, como «Acoplamiento
+     * (motor-bomba)»; cada repuesto dice en cuál equipo fue ([opcionesEquipo]), el motor si no se dice.
+     */
+    val compartidoDelPar: Boolean = false,
+    /**
+     * Lo compartido de una línea con motor y bomba: entre cuáles se elige en «¿En cuál?» (motor primero, preelegido).
+     * Vacío = no se pregunta (con «Motor» o «Bomba», una línea con un solo equipo o la línea nueva).
+     */
+    val opcionesEquipo: List<EquipoCatalogo> = emptyList()
 ) {
+    /** El equipo al que va un repuesto: el elegido en «¿En cuál?» si es de la línea; si no, el de la parte. */
+    fun equipoDe(eleccion: EleccionRepuesto): Long? =
+        eleccion.equipoId?.takeIf { id -> opcionesEquipo.any { it.id == id } } ?: marca.equipoId
+
+    /** «Los dos» vale solo donde se pregunta «¿En cuál?» con motor y bomba. */
+    fun enLosDos(eleccion: EleccionRepuesto): Boolean = eleccion.ambos && opcionesEquipo.size == 2
+
+    /** Los equipos a los que va un repuesto: los dos de la línea con «Los dos»; si no, uno solo ([equipoDe]). */
+    fun equiposDe(eleccion: EleccionRepuesto): List<Long?> =
+        if (enLosDos(eleccion)) opcionesEquipo.map { it.id } else listOf(equipoDe(eleccion))
+
+    /**
+     * Una fila por equipo con su cantidad: con «Los dos», el motor (el primero de [opcionesEquipo]) con [EleccionRepuesto.cantidad]
+     * y la bomba con [EleccionRepuesto.cantidadBomba]; si no, un solo equipo con la cantidad.
+     */
+    fun cantidadesPorEquipo(eleccion: EleccionRepuesto): List<Pair<Long?, Int>> =
+        if (enLosDos(eleccion)) opcionesEquipo.mapIndexed { i, e -> e.id to (if (i == 0) eleccion.cantidad else eleccion.cantidadBomba) }
+        else listOf(equipoDe(eleccion) to eleccion.cantidad)
+
+    /** El nombre que se muestra en «Repuestos»: lo compartido de un par dice que es de los dos. */
+    val nombreVisible: String get() = if (compartidoDelPar) "$elementoNombre (motor-bomba)" else elementoNombre
+
     /** Lo elegido como repuesto del catálogo (unidad y vida útil): el botón, o el elemento si fue «completo». */
     fun repuestoDe(eleccion: EleccionRepuesto): RepuestoCatalogo? =
         eleccion.repuestoId?.let { id -> repuestos.firstOrNull { it.id == id } } ?: completo.takeIf { eleccion.completo }
@@ -95,6 +170,32 @@ internal fun sugerenciasRepuestoOtro(enCola: Map<String, List<String>>, parte: P
         .filter { val t = sinTildes(it); t != e && t !in botones && (e.isEmpty() || t.contains(e)) }
         .take(5)
 }
+
+/**
+ * Una referencia para compararla: sin tildes, mayúsculas, espacios ni guiones («6311-ZZ» = «6311 zz»), igual que
+ * mant_clave_referencia del servidor. La barra y el punto cuentan.
+ */
+internal fun claveReferencia(texto: String): String = sinTildes(texto).replace(Regex("[\\s_-]"), "")
+
+/** Lo que va a pasar con lo escrito en «Otro»: [yaEsta] = es uno de la lista. */
+internal data class AvisoRepuestoOtro(val texto: String, val yaEsta: Boolean)
+
+/** El aviso mientras se escribe un «Otro» repuesto; null si no ha escrito nada. */
+internal fun avisoRepuestoOtro(parte: ParteMarcada, escrito: String): AvisoRepuestoOtro? {
+    val clave = claveReferencia(escrito)
+    if (clave.isEmpty()) return null
+    val igual = parte.repuestos.firstOrNull { claveReferencia(it.nombre) == clave }
+    return if (igual != null) AvisoRepuestoOtro("Ya está en la lista como «${igual.nombre}»: se usa esa, no se crea otra.", true)
+    else AvisoRepuestoOtro("Es nueva: queda «Por revisar» hasta que el administrador la confirme.", false)
+}
+
+/**
+ * Cuántos con «Los dos», cada equipo con lo suyo (QA 2026-12-21, 4.ª ronda): iguales, «2 unidades en cada uno (4 en
+ * total)»; distintas, «2 unidades en el motor y 1 en la bomba (3 en total)». Nunca «2 unidades · Motor 1 y Bomba 1».
+ */
+internal fun textoCantidadEnLosDos(motor: Int, bomba: Int, unidad: String): String =
+    if (motor == bomba) "${cantidadTexto(motor, unidad)} en cada uno (${miles(motor + bomba)} en total)"
+    else "${cantidadTexto(motor, unidad)} en el motor y ${miles(bomba)} en la bomba (${miles(motor + bomba)} en total)"
 
 /** Cuántos repuestos caben como máximo en «¿Cuántos?». */
 internal const val CANTIDAD_MAXIMA = 999
@@ -162,32 +263,44 @@ internal fun textoProximoCambio(eleccion: EleccionRepuesto?, repuesto: RepuestoC
     repuesto?.vidaUtilHoras != null && horasLeidas != null ->
         "Próximo cambio: cuando el horómetro marque ${miles(horasLeidas + repuesto.vidaUtilHoras)} horas (cada ${miles(repuesto.vidaUtilHoras)})."
     repuesto?.vidaUtilHoras != null ->
-        "Próximo cambio: cada ${miles(repuesto.vidaUtilHoras)} horas de funcionamiento. Escribe abajo las horas del horómetro."
+        "Próximo cambio: cada ${miles(repuesto.vidaUtilHoras)} horas de funcionamiento. Escribe arriba las horas del horómetro."
     eleccion.esOtro && eleccion.otro.isNullOrBlank() -> "Escribe arriba qué repuesto pusiste."
     eleccion.esOtro -> "Listo. El supervisor lo revisa y le pone cada cuánto se cambia."
     else -> "Listo. Este repuesto no tiene fecha de cambio."
 }
 
-/**
- * Aviso de unas horas que no cuadran con la lectura anterior: menores (el horómetro no se devuelve; en una
- * visita nueva no se aceptan, ver [horasMenores]) o más de las que caben en los días que pasaron (24 por día;
- * se puede confirmar, porque entre visitas puede pasar mucho tiempo). null si se ven bien o no hay con qué comparar.
- */
-/** Menos horas que la última lectura del equipo: en una visita nueva no se aceptan (decisión 01/12/2026). */
+/** Menos horas que la última lectura del equipo (el horómetro no se devuelve): se avisa y se pide confirmar. */
 internal fun horasMenores(horas: Int, equipo: EquipoCatalogo): Boolean =
     equipo.ultimaLecturaHoras?.let { horas < it } ?: false
 
+private val DD_MM = DateTimeFormatter.ofPattern("dd/MM")
+
+/**
+ * Aviso de unas horas que no cuadran con la última lectura: menores (el horómetro no se devuelve) o más de las que
+ * caben en los días que pasaron (24 por día). Las dos se pueden confirmar («Sí, está bien»; QA 2026-12-21, 3.ª ronda:
+ * antes las menores no se aceptaban). La última lectura es la del servidor o la de una visita guardada en este
+ * teléfono, la más reciente (ver conLecturasLocales). null si se ven bien o no hay con qué comparar.
+ */
 internal fun avisoHoras(horas: Int, equipo: EquipoCatalogo, fechaVisita: String): String? {
     val anterior = equipo.ultimaLecturaHoras ?: return null
     if (horas < anterior) {
-        return "Es menos que la vez pasada (${miles(anterior)}). El horómetro no se devuelve."
+        val del = equipo.ultimaLecturaFecha
+            ?.let { runCatching { LocalDate.parse(it.take(10)).format(DD_MM) }.getOrNull() }?.let { " del $it" }.orEmpty()
+        return "Es menor que la última lectura (${miles(anterior)} h$del): ¿seguro?"
     }
     val desde = equipo.ultimaLecturaFecha?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
     val hasta = runCatching { LocalDate.parse(fechaVisita) }.getOrNull()
-    if (desde != null && hasta != null) {
-        val dias = ChronoUnit.DAYS.between(desde, hasta).coerceAtLeast(1)
-        if (horas - anterior > dias * 24) {
-            return "Son ${miles(horas - anterior)} horas más que la vez pasada y solo pasaron $dias ${if (dias == 1L) "día" else "días"}. ¿Seguro?"
+    // Una lectura anterior con fecha posterior a la visita no deja contar los días: no se compara.
+    if (desde != null && hasta != null && !hasta.isBefore(desde)) {
+        val dias = ChronoUnit.DAYS.between(desde, hasta)
+        // El mismo día caben hasta 24 horas, igual que con un día.
+        if (horas - anterior > dias.coerceAtLeast(1) * 24) {
+            val cuanto = when (dias) {
+                0L -> "y fue el mismo día"
+                1L -> "y solo pasó 1 día"
+                else -> "y solo pasaron $dias días"
+            }
+            return "Son ${miles(horas - anterior)} horas más que la vez pasada $cuanto. ¿Seguro?"
         }
     }
     return null

@@ -160,6 +160,8 @@ fun CapturaScreen(
     // rememberSaveable: si el sistema mata el proceso mientras la cámara está abierta, al volver se
     // sabe dónde quedó la foto (Uri es Parcelable y se guarda sola en el Bundle).
     var tempImageUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    // Cada toque en «Falta: estado de N elementos ↑» lo sube: el paso Resultado lleva al primero sin calificar.
+    var irAlPendiente by remember { mutableIntStateOf(0) }
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
         onResult = { success -> if (success) tempImageUri?.let { viewModel.onFotoSeleccionada(it) } }
@@ -209,7 +211,7 @@ fun CapturaScreen(
                     }
                     if (!uiState.saveCompleted && (uiState.esEdicion || uiState.programacionId != null)) {
                         Text(
-                            if (uiState.esEdicion) "editando" else "prellenado",
+                            if (uiState.esEdicion) "editando" else "Datos de la cita",
                             color = if (uiState.esEdicion) SubestacionColors.Red else SubestacionColors.Green,
                             fontWeight = FontWeight.Bold, fontSize = 11.sp,
                             modifier = Modifier.padding(end = 10.dp)
@@ -254,30 +256,34 @@ fun CapturaScreen(
                     }
                     val label = when {
                         uiState.pasoActual == uiState.pasoRetraso && uiState.faltaRetraso != null -> uiState.faltaRetraso!!
+                        uiState.pasoActual == PASO_CONTEXTO && uiState.estacionId != null && uiState.disciplinaSeleccionada.isBlank() -> "Elige la disciplina"
                         uiState.pasoActual == PASO_INTERVENIDO -> when {
                             uiState.conjuntoObligatorio && !uiState.hayConjunto -> "Marca al menos un conjunto"
                             uiState.conjuntosSinElegir.isNotEmpty() -> uiState.conjuntosSinElegir.first().let { c ->
-                                if (uiState.preguntaLinea(c)) "Elige la línea" else "Elige cuál ${nombreDeLosEquipos(uiState.equiposDe(c.id))}"
+                                if (uiState.preguntaLinea(c)) "Elige la línea" else faltaCual(c, uiState.preguntaEquipoDe(c))
                             }
+                            uiState.lineasSinParte.isNotEmpty() -> "Di en qué trabajaste"
                             uiState.otroSinDestino -> "Di de cuál es el otro elemento"
                             uiState.medidasConError.any { uiState.elementoDe(it.first)?.pasoPropio != true } -> "Corrige la medida en rojo"
                             uiState.totalIntervenido == 0 -> "Continuar sin marcar"
-                            else -> "Continuar · ${uiState.totalIntervenido} ${if (uiState.totalIntervenido == 1) "marcado" else "marcados"}"
+                            // Cuenta lo mismo que el encabezado «¿Qué elementos revisaste?»: solo elementos.
+                            uiState.nElementosMarcados == 0 -> "Continuar"
+                            else -> "Continuar · ${uiState.nElementosMarcados} ${if (uiState.nElementosMarcados == 1) "marcado" else "marcados"}"
                         }
                         uiState.pasoActual == PASO_REPUESTOS -> when {
                             uiState.cambioRepuestos == null -> "Responde Sí o No"
                             uiState.cambioRepuestos == true && uiState.repuestoOtroSinTexto -> "Escribe qué repuesto pusiste"
                             uiState.cambioRepuestos == true && uiState.repuestosAEnviar.isEmpty() -> "Toca la parte del repuesto"
-                            uiState.horasMenoresQueAntes.isNotEmpty() || uiState.horasPorConfirmar.isNotEmpty() -> "Revisa las horas"
+                            uiState.horasPorConfirmar.isNotEmpty() -> "Revisa las horas"
                             else -> "Continuar"
                         }
                         uiState.pasoActual == PASO_RESULTADO -> when {
                             uiState.resultado.isBlank() -> "Elige el resultado"
                             uiState.faltaDondeProblema -> "Marca dónde está el problema"
-                            uiState.faltaQueEncontro -> "Escribe qué le encontraste"
+                            uiState.faltaQueEncontro -> "Falta: qué le encontraste ↑"
+                            uiState.faltaEstado -> uiState.estadosQueFaltan.let { n -> "Falta: estado de $n ${if (n == 1) "elemento" else "elementos"} ↑" }
                             uiState.faltaCritico -> "Di cuál es el componente crítico"
-                            uiState.faltaEstado -> "Di cómo quedó cada elemento"
-                            uiState.observaciones.isBlank() -> "Escribe las observaciones"
+                            uiState.faltaObservaciones -> "Escribe las observaciones"
                             else -> "Continuar"
                         }
                         uiState.pasoActual == PASO_PROPIO -> when {
@@ -294,6 +300,8 @@ fun CapturaScreen(
                         else -> "Guardar en el equipo"
                     }
                     val habilitado = puedeAvanzar && !uiState.isSaving && !bloqueadoPorRed
+                    // Detenido por el estado de algún elemento: tocarlo lleva al primero sin calificar.
+                    val llevaAlEstado = !habilitado && uiState.pasoActual == PASO_RESULTADO && uiState.botonLlevaAlEstado
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(
                             Modifier
@@ -312,7 +320,9 @@ fun CapturaScreen(
                                 .height(56.dp)
                                 .clip(SubestacionShapes.Button)
                                 .background(if (habilitado) SubestacionColors.Purple else SubestacionColors.PurpleBorderLight)
-                                .clickable(enabled = habilitado) { viewModel.onSiguiente() },
+                                .clickable(enabled = habilitado || llevaAlEstado) {
+                                    if (habilitado) viewModel.onSiguiente() else irAlPendiente++
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -325,7 +335,8 @@ fun CapturaScreen(
             }
         }
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize().background(SubestacionColors.ScreenBackground)) {
+        // Con el teclado abierto el contenido se acorta hasta él (edge-to-edge no lo hace solo): lo que se escribe queda a la vista.
+        Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().background(SubestacionColors.ScreenBackground)) {
             if (uiState.saveCompleted) {
                 PantallaGuardado(
                     esEdicion = uiState.esEdicion,
@@ -353,7 +364,7 @@ fun CapturaScreen(
                 PASO_INTERVENIDO -> PasoIntervenido(uiState, viewModel)
                 PASO_PROPIO -> PasoPropio(uiState, viewModel)
                 PASO_REPUESTOS -> PasoRepuestos(uiState, viewModel)
-                PASO_RESULTADO -> PasoResultado(uiState, viewModel)
+                PASO_RESULTADO -> PasoResultado(uiState, viewModel, irAlPendiente) { irAlPendiente++ }
                 else -> PasoEvidencia(
                     uiState = uiState,
                     onTakePhoto = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
@@ -532,7 +543,7 @@ private fun PantallaGuardado(
                 .padding(14.dp)
         ) {
             Text(
-                "La sincronización es automática. Cada registro lleva un identificador único, así que reintentar nunca crea duplicados.",
+                "Se envía solo cuando haya señal. Aunque se reintente varias veces, el registro queda una sola vez.",
                 color = SubestacionColors.Amber,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,

@@ -82,7 +82,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.MotivoRetrasoCacheEntity::class
     ],
-    version = 70,
+    version = 71,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1160,6 +1160,16 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_69_70 = object : Migration(69, 70) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `avisoCita` TEXT")
+            }
+        }
+
+        /**
+         * Pieza única de un par (QA 2026-12-21, 4.ª ronda): lo compartido del motor y la bomba que es una sola pieza
+         * («Acoplamiento») no pregunta «¿En cuál?» en los repuestos. Se llena con la próxima descarga del catálogo.
+         */
+        val MIGRATION_70_71 = object : Migration(70, 71) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `piezaUnica` INTEGER NOT NULL DEFAULT 0")
             }
         }
 

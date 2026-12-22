@@ -30,5 +30,7 @@ data class ConjuntoElementoCacheEntity(
     /** Backend V61 (Room 66): lista de repuestos compartida; null = los suyos. */
     val listaRepuestosId: Long? = null,
     /** Nombre de esa lista («Rodamientos de bombas», Room 68); null = sin lista o caché anterior. */
-    val listaRepuestosNombre: String? = null
+    val listaRepuestosNombre: String? = null,
+    /** Backend: lo compartido de un par que es una sola pieza para el motor y la bomba (Acoplamiento, Room 71). */
+    @ColumnInfo(defaultValue = "0") val piezaUnica: Boolean = false
 )

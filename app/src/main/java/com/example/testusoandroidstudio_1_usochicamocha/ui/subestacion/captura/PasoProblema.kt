@@ -31,19 +31,20 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.Sub
 
 /**
  * «¿Dónde está el problema?» (paso Resultado, con hallazgo): sobre lo que el operario marcó en
- * «¿Qué se intervino?», agrupado por equipo. Con un solo elemento no pregunta (el problema queda ahí);
+ * «¿Qué se intervino?» y lo que calificó en Malo aunque no lo marcara, agrupado por equipo. Con un solo elemento no pregunta (el problema queda ahí);
  * con varios, se marcan uno o más como casillas. Debajo de cada uno, «¿Qué le encontraste?» (obligatorio).
  */
 @Composable
 internal fun DondeProblema(uiState: CapturaUiState, viewModel: CapturaViewModel) {
-    val partes = uiState.partesMarcadas
+    val partes = uiState.partesConPosibleProblema
     if (!uiState.conProblema || !uiState.conIntervenido || partes.isEmpty()) return
     val elegidos = uiState.problemasEfectivos
+    val enMalo = { p: ParteMarcada -> uiState.conEstado && uiState.estados[p.marca] == ESTADO_MALO }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SubestacionType.SectionLabel("¿Dónde está el problema?")
         if (partes.size == 1) {
             val p = partes.single()
-            QuedaEnLoMarcado(p)
+            QuedaEnLoMarcado(p, enMalo(p))
             CampoOtro("¿Qué le encontraste? · obligatorio", uiState.detallesProblema[p.marca].orEmpty(), "Ej. Borne recalentado",
                 { viewModel.onProblemaDetalle(p.marca, it) }, unaLinea = false, falta = uiState.detallesProblema[p.marca].isNullOrBlank())
             return@Column
@@ -54,7 +55,7 @@ internal fun DondeProblema(uiState: CapturaUiState, viewModel: CapturaViewModel)
             fontWeight = FontWeight.SemiBold, fontSize = 13.sp
         )
         PorEquipo(partes) { parte ->
-            OpcionProblema(parte.elementoNombre, parte.marca in elegidos, { viewModel.onProblemaToggle(parte.marca) }) {
+            OpcionProblema(parte.elementoNombre, parte.marca in elegidos, { viewModel.onProblemaToggle(parte.marca) }, nota = "en Malo".takeIf { enMalo(parte) }) {
                 CampoOtro("¿Qué le encontraste? · obligatorio", uiState.detallesProblema[parte.marca].orEmpty(), "Ej. Borne recalentado",
                     { viewModel.onProblemaDetalle(parte.marca, it) }, unaLinea = false, falta = uiState.detallesProblema[parte.marca].isNullOrBlank())
             }
@@ -64,7 +65,7 @@ internal fun DondeProblema(uiState: CapturaUiState, viewModel: CapturaViewModel)
 
 /** Un elemento como casilla; marcado, lleva debajo su campo de texto (si tiene). También la usa «componente crítico». */
 @Composable
-internal fun OpcionProblema(texto: String, marcada: Boolean, onClick: () -> Unit, debajo: (@Composable () -> Unit)? = null) {
+internal fun OpcionProblema(texto: String, marcada: Boolean, onClick: () -> Unit, nota: String? = null, debajo: (@Composable () -> Unit)? = null) {
     val forma = RoundedCornerShape(12.dp)
     Column(
         Modifier
@@ -89,6 +90,7 @@ internal fun OpcionProblema(texto: String, marcada: Boolean, onClick: () -> Unit
             }
             Spacer(Modifier.width(12.dp))
             Text(texto, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            nota?.let { Text(it, color = SubestacionColors.Red, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp) }
         }
         if (marcada && debajo != null) {
             Column(Modifier.fillMaxWidth().padding(12.dp, 0.dp, 12.dp, 12.dp)) { debajo() }

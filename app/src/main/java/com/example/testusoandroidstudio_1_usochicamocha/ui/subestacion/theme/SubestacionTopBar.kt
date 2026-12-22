@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,9 +85,10 @@ fun SubestacionTopBar(
         }
         if (onSyncClick != null) {
             SubestacionSquareIconButton(
-                icon = { Icon(Icons.Filled.SwapVert, contentDescription = "Cola de sincronización", tint = SubestacionColors.Purple) },
+                icon = { Icon(Icons.Filled.SwapVert, contentDescription = null, tint = SubestacionColors.Purple) },
                 onClick = onSyncClick,
-                badgeCount = pendingCount
+                badgeCount = pendingCount,
+                etiqueta = ETIQUETA_PENDIENTES
             )
         }
     }
@@ -95,27 +100,43 @@ fun SubestacionSyncIconButton(onClick: () -> Unit) {
     val badgeViewModel: PendingSyncBadgeViewModel = hiltViewModel()
     val count by badgeViewModel.pendingCount.collectAsState()
     SubestacionSquareIconButton(
-        icon = { Icon(Icons.Filled.SwapVert, contentDescription = "Cola de sincronización", tint = SubestacionColors.Purple) },
+        icon = { Icon(Icons.Filled.SwapVert, contentDescription = null, tint = SubestacionColors.Purple) },
         onClick = onClick,
-        badgeCount = count
+        badgeCount = count,
+        etiqueta = ETIQUETA_PENDIENTES
     )
 }
 
+/** Lo que dice el botón ⇅: un usuario nuevo no sabía qué era (QA 2026-12-21, 3.ª ronda). */
+internal const val ETIQUETA_PENDIENTES = "Pendientes de enviar"
+
+/** Botón cuadrado del encabezado; con [etiqueta], el texto va al lado del ícono (en dos renglones). */
 @Composable
 private fun SubestacionSquareIconButton(
     icon: @Composable () -> Unit,
     onClick: () -> Unit,
-    badgeCount: Int = 0
+    badgeCount: Int = 0,
+    etiqueta: String? = null
 ) {
     Box(
         Modifier
-            .size(38.dp)
+            .height(38.dp)
+            .then(if (etiqueta == null) Modifier.width(38.dp) else Modifier.widthIn(min = 38.dp))
             .clip(RoundedCornerShape(12.dp))
             .background(SubestacionColors.PurpleSurface)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {},
         contentAlignment = Alignment.Center
     ) {
-        icon()
+        if (etiqueta == null) icon()
+        else Row(Modifier.padding(start = 8.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            icon()
+            Text(
+                etiqueta.replaceFirst(" ", "\n"),
+                color = SubestacionColors.Purple, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, lineHeight = 12.sp,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
         if (badgeCount > 0) {
             Box(
                 Modifier

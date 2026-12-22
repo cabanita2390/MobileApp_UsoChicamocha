@@ -85,7 +85,9 @@ data class ItemRefDto(
     @SerializedName("critico") val critico: Boolean? = null,
     @SerializedName("medidas") val medidas: List<MedidaValorResponseDto>? = null,
     /** Solo elementos (backend V61): BUENO, REGULAR o MALO; null si no se dijo. */
-    @SerializedName("estado") val estado: String? = null
+    @SerializedName("estado") val estado: String? = null,
+    /** Backend V68: false = solo se calificó; null (backend anterior o detalle ya cacheado) = se trabajó. */
+    @SerializedName("intervenido") val intervenido: Boolean? = null
 )
 
 /** Espejo de MedidaValorResponse: valor normalizado («0.12», «SI» / «NO», texto de la opción). */
@@ -171,7 +173,7 @@ fun EjecucionResponseDto.toEntity(localId: Int): EjecucionEntity {
                         critico = e.critico == true, medidas = e.medidasValidas().map { m ->
                             com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaValor(m.medidaId!!, m.valor!!)
                         },
-                        estado = e.estado
+                        estado = e.estado, intervenido = e.intervenido
                     )
                 }
             }
@@ -226,7 +228,8 @@ fun EjecucionResponseDto.toDomain(): EjecucionDetalle {
                 it.id, it.nombre, it.conjuntoId, it.detalle, it.equipoId, it.equipoNombre, it.conHallazgo == true, it.hallazgoDetalle,
                 critico = it.critico == true,
                 medidas = it.medidasValidas().map { m -> MedidaDetalle(m.medidaId!!, m.nombre?.takeIf { n -> n.isNotBlank() } ?: "Medida", m.unidad, m.valor!!, m.grupo?.takeIf { g -> g.isNotBlank() }) },
-                estado = it.estado?.trim()?.uppercase()?.takeIf { e -> e.isNotEmpty() }
+                estado = it.estado?.trim()?.uppercase()?.takeIf { e -> e.isNotEmpty() },
+                intervenido = it.intervenido != false
             )
         },
         conjuntoOtro = conjuntoOtro,

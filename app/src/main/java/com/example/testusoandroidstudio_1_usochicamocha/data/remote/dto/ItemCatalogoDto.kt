@@ -37,7 +37,12 @@ data class ElementoDeConjuntoDto(
     @SerializedName("pasoPropio") val pasoPropio: Boolean? = null,
     /** Backend V61: lista de repuestos compartida que usa; null = los suyos (repuestos ya trae los de la lista). */
     @SerializedName("listaRepuestosId") val listaRepuestosId: Long? = null,
-    @SerializedName("listaRepuestosNombre") val listaRepuestosNombre: String? = null
+    @SerializedName("listaRepuestosNombre") val listaRepuestosNombre: String? = null,
+    /**
+     * Lo compartido de un par (destino AMBOS o null) que es UNA pieza física del motor y la bomba («Acoplamiento»):
+     * su repuesto no pregunta «¿En cuál?». null en backends anteriores = false.
+     */
+    @SerializedName("piezaUnica") val piezaUnica: Boolean? = null
 )
 
 /** Espejo de MedidaResponse: una medida de un elemento (NUMERO, SI_NO u OPCION). */
@@ -122,7 +127,8 @@ fun ItemCatalogoDto.elementosCache() = elementos.orEmpty().mapIndexed { i, e ->
         destino = e.destino?.trim()?.uppercase()?.takeIf { it in DESTINOS },
         pasoPropio = e.pasoPropio == true,
         listaRepuestosId = e.listaRepuestosId,
-        listaRepuestosNombre = e.listaRepuestosNombre?.trim()?.takeIf { e.listaRepuestosId != null && it.isNotEmpty() }
+        listaRepuestosNombre = e.listaRepuestosNombre?.trim()?.takeIf { e.listaRepuestosId != null && it.isNotEmpty() },
+        piezaUnica = e.piezaUnica == true
     )
 }
 

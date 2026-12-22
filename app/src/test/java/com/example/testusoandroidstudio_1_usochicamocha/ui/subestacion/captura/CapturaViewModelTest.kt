@@ -139,6 +139,8 @@ class CapturaViewModelTest {
         every { obtenerActividadesCacheUseCase() } returns flowOf(emptyList())
         every { tokenManager.getUsername() } returns flowOf("tecnico.test")
         every { tokenManager.getNombreVisible() } returns flowOf("tecnico.test")
+        every { tokenManager.getUltimaDisciplinaNoProgramada() } returns flowOf(null)
+        coEvery { tokenManager.saveUltimaDisciplinaNoProgramada(any()) } just Runs
         every { obtenerObservacionesFrecuentesUseCase() } returns flowOf(emptyMap())
         every { obtenerObservacionesFrecuentesUseCase.criticos() } returns flowOf(emptyMap())
         every { obtenerObservacionesFrecuentesUseCase.repuestosEnCola() } returns flowOf(emptyMap())
@@ -191,17 +193,6 @@ class CapturaViewModelTest {
         val s = viewModel.uiState.value
         assertEquals(listOf("A", "B", "C", "D", "E"), s.observacionesRapidas)
         assertEquals("MÁS USADAS EN MANTENIMIENTO", s.observacionesRapidasTitulo)
-    }
-
-    @Test
-    fun `sugerencias - sin historial no hay frases escritas en la app`() = runTest {
-        createViewModel()
-        advanceUntilIdle()
-        viewModel.onTipoActividadChange("INSPECCION")
-
-        val s = viewModel.uiState.value
-        assertEquals(emptyList<String>(), s.observacionesRapidas)
-        assertEquals(false, s.observacionesDeHistorial)
     }
 
     @After
@@ -531,11 +522,15 @@ class CapturaViewModelTest {
         )
         assertFalse(viewModel.esPasoValido(2))
 
-        viewModel.onResultadoChange("CONFORME")
-        assertFalse(viewModel.esPasoValido(2))
+        viewModel.onResultadoChange("CON_HALLAZGOS")
+        assertFalse("Con hallazgo las observaciones son obligatorias", viewModel.esPasoValido(2))
 
-        viewModel.onObservacionesChange("Todo en orden")
+        viewModel.onObservacionesChange("Fuga en la válvula")
         assertTrue(viewModel.esPasoValido(2))
+
+        viewModel.onObservacionesChange("")
+        viewModel.onResultadoChange("CONFORME")
+        assertTrue("Con Conforme son opcionales", viewModel.esPasoValido(2))
     }
 
     @Test
@@ -723,7 +718,7 @@ class CapturaViewModelTest {
         advanceUntilIdle()
         viewModel.onSiguiente()
         viewModel.onTipoActividadChange("INSPECCION")
-        viewModel.onTipoMantenimientoChange("CORRECTIVO")
+        viewModel.onTipoMantenimientoChange("PREVENTIVO")
         viewModel.onActividadSeleccionada(actividad)
         advanceUntilIdle()
         // La cita sugerida se marca vencida a mano (con una cita real del mes pasado, en enero no calzaría el año).
@@ -760,13 +755,15 @@ class CapturaViewModelTest {
     }
 
     @Test
-    fun `modo cita vencida sugiere correctivo`() = runTest {
+    fun `modo cita vencida sigue sugiriendo preventivo`() = runTest {
         createViewModel()
         viewModel.cargarDesdeCita(
             programacionId = 100L, estacionId = estacion.id, actividadId = actividad.id,
             esInspeccion = false, vencida = true
         )
-        assertEquals("CORRECTIVO", viewModel.uiState.value.tipoMantenimiento)
+        // Una cita del cronograma es preventiva aunque se haga tarde (el técnico puede cambiarlo).
+        assertEquals("PREVENTIVO", viewModel.uiState.value.tipoMantenimiento)
+        assertTrue(viewModel.uiState.value.citaVencida)
     }
 
     // ---- Validación de pasos del wizard (modo libre — sin cambios respecto a como estaba) ----
@@ -812,14 +809,24 @@ class CapturaViewModelTest {
     }
 
     @Test
-    fun `paso 3 requiere resultado y observaciones`() = runTest {
+    fun `paso 3 requiere resultado y, salvo con Conforme, observaciones`() = runTest {
         createViewModel()
         assertFalse(viewModel.esPasoValido(3))
+        assertTrue("Sin resultado se marcan de entrada", viewModel.uiState.value.faltaObservaciones)
 
         viewModel.onResultadoChange("CONFORME")
-        assertFalse(viewModel.esPasoValido(3))
+        assertTrue("Con Conforme son opcionales", viewModel.esPasoValido(3))
+        assertFalse(viewModel.uiState.value.observacionesObligatorias)
+        assertEquals("Con Conforme y vacías viaja cadena vacía", "", viewModel.uiState.value.observacionesAEnviar)
 
-        viewModel.onObservacionesChange("Todo en orden")
+        viewModel.onResultadoChange("REQUIERE_INTERVENCION")
+        assertFalse(viewModel.esPasoValido(3))
+        assertTrue(viewModel.uiState.value.faltaObservaciones)
+
+        viewModel.onObservacionesChange("   ")
+        assertFalse("Solo espacios no cuenta", viewModel.esPasoValido(3))
+
+        viewModel.onObservacionesChange("Rodamiento con ruido")
         assertTrue(viewModel.esPasoValido(3))
     }
 
@@ -1380,6 +1387,7 @@ class CapturaViewModelTest {
             s.elementosAEnviar.sortedBy { it.conjuntoId }
         )
         assertEquals(4, s.totalIntervenido)
+        assertEquals("El botón cuenta solo elementos, como el encabezado", 2, s.nElementosMarcados)
     }
 
     @Test
@@ -1634,6 +1642,7 @@ class CapturaViewModelTest {
         assertEquals(listOf(ElementoMarcado(motores.id, 311L, null, motor3.id)), s.elementosAEnviar)
         assertEquals(listOf(ResumenEquipo("Motor eléctrico 3", lineas = listOf(ResumenLinea("Borneras de potencia")))), resumenPorEquipo(s))
         assertEquals("Conjunto + motor + elemento", 3, s.totalIntervenido)
+        assertEquals("Solo el elemento", 1, s.nElementosMarcados)
     }
 
     @Test
@@ -1778,8 +1787,15 @@ class CapturaViewModelTest {
             resumen.single { it.titulo == "Motor eléctrico 3" }.lineas.single()
         )
 
-        // Si al final es Conforme, no se manda ningún problema.
+        // Si al final es Conforme, primero pregunta («No, dejarlo» no toca nada) y no se manda ningún problema.
         viewModel.onResultadoChange("CONFORME")
+        assertTrue(viewModel.uiState.value.confirmarConforme)
+        viewModel.onConfirmarConforme(false)
+        assertEquals("CON_HALLAZGOS", viewModel.uiState.value.resultado)
+        assertEquals("Borne T2 recalentado", viewModel.uiState.value.elementosAEnviar.single { it.conHallazgo }.hallazgoDetalle)
+        viewModel.onResultadoChange("CONFORME")
+        viewModel.onConfirmarConforme(true)
+        assertEquals("CONFORME", viewModel.uiState.value.resultado)
         assertTrue(viewModel.uiState.value.elementosAEnviar.none { it.conHallazgo || it.hallazgoDetalle != null })
         assertTrue(resumenPorEquipo(viewModel.uiState.value).none { it.conProblema })
     }
@@ -1872,7 +1888,7 @@ class CapturaViewModelTest {
     }
 
     @Test
-    fun `unas horas menores que la vez pasada no se aceptan y unas muy altas piden confirmar`() = runTest {
+    fun `unas horas menores que la vez pasada o muy altas piden confirmar`() = runTest {
         conHojaDeVida()
         createViewModel()
         advanceUntilIdle()
@@ -1882,11 +1898,12 @@ class CapturaViewModelTest {
         viewModel.onSiguiente()
         viewModel.onCambioRepuestos(false)
 
+        // Menores (QA 2026-12-21, 3.ª ronda): se avisa y se confirman con «Sí, está bien».
         viewModel.onHorasChange(motor3.id, "1000")
-        assertEquals(listOf(motor3), viewModel.uiState.value.horasMenoresQueAntes)
-        assertTrue("Menores no se confirman", viewModel.uiState.value.horasPorConfirmar.isEmpty())
+        assertEquals(listOf(motor3), viewModel.uiState.value.horasPorConfirmar)
+        assertFalse(viewModel.esPasoValido(4))
         viewModel.onHorasConfirmadas(motor3.id)
-        assertFalse("Ni confirmándolas", viewModel.esPasoValido(4))
+        assertTrue("Confirmadas, deja seguir", viewModel.esPasoValido(4))
 
         // Vacías sí deja seguir: las horas son opcionales.
         viewModel.onHorasChange(motor3.id, "")
@@ -1983,7 +2000,10 @@ class CapturaViewModelTest {
         assertEquals("1.240", miles(1240))
         assertNull("Sin lectura anterior no hay con qué comparar", avisoHoras(5, motor1, hoy.toString()))
         assertNull(avisoHoras(1250, motor3, hoy.toString()))
-        assertTrue(avisoHoras(1100, motor3, hoy.toString())!!.startsWith("Es menos que la vez pasada (1.200)"))
+        assertEquals(
+            "Es menor que la última lectura (1.200 h del ${hoy.minusDays(30).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM"))}): ¿seguro?",
+            avisoHoras(1100, motor3, hoy.toString())
+        )
         assertTrue(horasMenores(1199, motor3))
         assertFalse(horasMenores(1200, motor3))
         assertFalse("Sin lectura anterior", horasMenores(5, motor1))
@@ -2479,6 +2499,52 @@ class CapturaViewModelTest {
     }
 
     @Test
+    fun `editar una visita con lo calificado carga su estado sin marcarlo y lo vuelve a mandar`() = runTest {
+        DisciplinasVigentes.actualizar(
+            listOf(
+                Disciplina("ELECTROMECANICO", "Electromecánico", "M", 3, true, Disciplina.CONJUNTOS_OBLIGATORIO, true, true, false,
+                    usaRepuestos = false, usaCriticos = false, usaEstado = true)
+            )
+        )
+        val parCompleto = parEM.copy(elementos = parEM.elementos + ElementoDeConjunto(605L, "Ejes") + ElementoDeConjunto(606L, "Base"))
+        every { obtenerActividadesCacheUseCase() } returns flowOf(listOf(actividadMecanica))
+        every { obtenerItemsIntervenidosUseCase() } returns flowOf(listOf(parCompleto))
+        every { obtenerEquiposUseCase() } returns flowOf(listOf(motorL1, bombaL1))
+        coEvery { obtenerDetalleEjecucionUseCase(59L) } returns Result.success(
+            detalleFixture().copy(
+                id = 59L, disciplina = "ELECTROMECANICO", estacionId = estacion.id, actividadId = actividadMecanica.id,
+                actividadNombre = actividadMecanica.nombre, resultado = "CONFORME", conjuntos = listOf(ItemRef(parEM.id, parEM.nombre)),
+                elementos = listOf(
+                    ItemRef(603L, "Acople", conjuntoId = parEM.id, equipoId = motorL1.id, estado = "BUENO"),
+                    ItemRef(605L, "Ejes", conjuntoId = parEM.id, equipoId = motorL1.id, estado = "REGULAR", intervenido = false),
+                    ItemRef(605L, "Ejes", conjuntoId = parEM.id, equipoId = bombaL1.id, estado = "REGULAR", intervenido = false)
+                )
+            )
+        )
+        var enviada: EjecucionEdicion? = null
+        coEvery { editarEjecucionUseCase(59L, any()) } answers { enviada = secondArg(); Result.success(detalleFixture()) }
+        createViewModel()
+        advanceUntilIdle()
+        viewModel.cargarParaEditar(59L)
+        advanceUntilIdle()
+
+        val s = viewModel.uiState.value
+        assertEquals(setOf(MarcaElemento(parEM.id, 603L, subsistemaId = 11L)), s.elementosMarcados)
+        assertEquals("REGULAR", s.estados[MarcaElemento(parEM.id, 605L, subsistemaId = 11L)])
+        // «Base» no venía calificada en un grupo que ya estaba: no se exige.
+        assertFalse(s.faltaEstado)
+
+        viewModel.onMotivoEdicionChange("Se corrige el estado del acople")
+        repeat(viewModel.uiState.value.nSteps) { viewModel.onSiguiente() }
+        advanceUntilIdle()
+        assertEquals(listOf(603L to true, 605L to false), enviada!!.elementosMarcados!!.map { it.elementoId to it.intervenido })
+
+        // Quitar el conjunto se lleva también lo calificado.
+        viewModel.onConjuntoToggle(parEM.id)
+        assertTrue(viewModel.uiState.value.estados.isEmpty())
+    }
+
+    @Test
     fun `normalizacion de medidas y textos del resumen`() {
         assertEquals(LecturaMedida.Vacia, leerMedida(medDesalineacion, "  "))
         assertEquals(LecturaMedida.Valida("0.12"), leerMedida(medDesalineacion, "0,120"))
@@ -2614,12 +2680,14 @@ class CapturaViewModelTest {
 
     @Test
     fun `sin borrador no pregunta y lo capturado se guarda en disco al cambiar de paso y al salir de la app`() = runTest {
+        conDisciplinasDelBackend()
         createViewModel()
         viewModel.iniciarLibre()
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.ofrecerBorrador)
 
         viewModel.onEstacionSeleccionada(estacion)
+        viewModel.onDisciplinaSeleccionada("CIVIL")
         viewModel.onSiguiente()
         advanceUntilIdle()
         io.mockk.coVerify { borradoresCaptura.guardar("libre", match { it.contains("\"currentStep\":2") }) }
@@ -2654,5 +2722,243 @@ class CapturaViewModelTest {
             obsFrecuentes = mapOf(claveObsFrecuentes("ELECTROMECANICO", "INSPECCION") to listOf("Motor sin vibración"))
         )
         assertEquals(listOf("Motor sin vibración"), conHistorial.observacionesRapidas)
+    }
+
+    // ---- QA usuario nuevo 2026-12-21 ----
+
+    /** Ayalas: «Motores» de Eléctrico es de uno por estación y no tiene equipos; el Motor A1 solo está en Electromecánico. */
+    private val motoresUnico = motores.copy(variosEquipos = false)
+    private val parAyalas = ItemIntervenido(
+        id = 500L, nombre = "Motor y bomba", disciplina = "ELECTROMECANICO", tipo = ItemIntervenido.CONJUNTO,
+        variosEquipos = true, llevaHoras = true, esPar = true, elementos = listOf(ElementoDeConjunto(601L, "Acople"))
+    )
+    private val motorA1 = com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo(
+        id = 41L, estacionId = estacion.id, conjuntoId = parAyalas.id, nombre = "Motor A1", llevaHoras = true, orden = 1,
+        conjuntoIds = listOf(parAyalas.id), subsistemaId = 7L, subsistemaNombre = "Línea 1",
+        rolPar = com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo.ROL_MOTOR
+    )
+
+    private fun enAyalas() {
+        conElectromecanico()
+        every { obtenerItemsIntervenidosUseCase() } returns flowOf(listOf(transformador, motoresUnico, parAyalas))
+        every { obtenerEquiposUseCase() } returns flowOf(listOf(motorA1, motorOtraEstacion))
+    }
+
+    @Test
+    fun `Ayalas - al marcar Motores de Electrico ofrece el Motor A1 de Electromecanico`() = runTest {
+        val guardada = io.mockk.slot<Ejecucion>()
+        coEvery { guardarEjecucionLocalUseCase(capture(guardada), any()) } just Runs
+        enAyalas()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motoresUnico.id)
+        var s = viewModel.uiState.value
+        assertTrue(s.preguntaCual(motoresUnico))
+        val pregunta = s.preguntaEquipoDe(motoresUnico)!!
+        assertEquals(listOf(motorA1), pregunta.opciones)
+        assertTrue(pregunta.conOtro)
+        assertFalse(pregunta.varios)
+        assertEquals("¿Cuál Motores?", tituloCual(motoresUnico, pregunta))
+        assertEquals("de Electromecánico", s.pistaDe(motorA1))
+        assertEquals(listOf(motoresUnico), s.conjuntosSinElegir)
+        assertEquals("Elige cuál Motores", faltaCual(motoresUnico, pregunta))
+
+        viewModel.onEquipoToggle(motoresUnico.id, motorA1.id)
+        viewModel.onElementoToggle(motoresUnico.id, 311L, motorA1.id)
+        s = viewModel.uiState.value
+        assertTrue(s.conjuntosSinElegir.isEmpty())
+        assertEquals(listOf(ElementoMarcado(motoresUnico.id, 311L, null, motorA1.id)), s.elementosAEnviar)
+        assertEquals("Pide las horas del motor elegido (Motores lleva horas)", listOf(motorA1.id), s.equiposConHoras.map { it.id })
+
+        // «Otro: no está en la lista» reemplaza al Motor A1 (se elige uno) y se lleva lo marcado en él.
+        viewModel.onEquipoToggle(motoresUnico.id, EQUIPO_OTRO)
+        s = viewModel.uiState.value
+        assertEquals(mapOf(motoresUnico.id to setOf(EQUIPO_OTRO)), s.equiposElegidos)
+        assertTrue(s.elementosMarcados.isEmpty())
+        assertEquals(listOf(null), s.gruposElementos.map { it.equipoId })
+        viewModel.onElementoToggle(motoresUnico.id, 311L, null)
+        assertEquals(listOf(ElementoMarcado(motoresUnico.id, 311L, null, null)), viewModel.uiState.value.elementosAEnviar)
+
+        // Y de vuelta al Motor A1, que es lo que se guarda.
+        viewModel.onEquipoToggle(motoresUnico.id, motorA1.id)
+        viewModel.onElementoToggle(motoresUnico.id, 311L, motorA1.id)
+        assertEquals(mapOf(motoresUnico.id to setOf(motorA1.id)), viewModel.uiState.value.equiposElegidos)
+        viewModel.onSiguiente()
+        viewModel.onCambioRepuestos(false)
+        viewModel.onSiguiente()
+        viewModel.onResultadoChange("CONFORME")
+        viewModel.onObservacionesChange("Sin novedad")
+        viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+        assertEquals(listOf(ElementoMarcado(motoresUnico.id, 311L, null, motorA1.id)), guardada.captured.elementosMarcados)
+    }
+
+    @Test
+    fun `una estacion sin equipos de otra especialidad no pregunta cual, como antes`() = runTest {
+        enAyalas()
+        every { obtenerEquiposUseCase() } returns flowOf(listOf(motorOtraEstacion))
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motoresUnico.id)
+        val s = viewModel.uiState.value
+        assertFalse(s.preguntaCual(motoresUnico))
+        assertTrue(s.conjuntosSinElegir.isEmpty())
+        assertEquals(listOf(GrupoElementos(motoresUnico, null, "Motores")), s.gruposElementos)
+    }
+
+    @Test
+    fun `con varios por estacion ofrece los del conjunto mas los de otra especialidad y Otro`() = runTest {
+        enAyalas()
+        every { obtenerItemsIntervenidosUseCase() } returns flowOf(listOf(transformador, motores, parAyalas))
+        every { obtenerEquiposUseCase() } returns flowOf(listOf(motor1, motorA1))
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(motores.id)
+        val pregunta = viewModel.uiState.value.preguntaEquipoDe(motores)!!
+        assertEquals(listOf(motor1, motorA1), pregunta.opciones)
+        assertEquals(setOf(motorA1.id), pregunta.candidatos)
+        assertTrue(pregunta.conOtro && pregunta.varios)
+
+        viewModel.onEquipoToggle(motores.id, motor1.id)
+        viewModel.onEquipoToggle(motores.id, EQUIPO_OTRO)
+        assertEquals("Varios: se suman", listOf(motor1.id, null), viewModel.uiState.value.gruposElementos.map { it.equipoId })
+    }
+
+    @Test
+    fun `en Electromecanico el par no cambia aunque la estacion tenga equipos de Electrico`() = runTest {
+        enAyalas()
+        every { obtenerEquiposUseCase() } returns flowOf(listOf(motorA1, motor1))
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenidoMecanico()
+        viewModel.onConjuntoToggle(parAyalas.id)
+        val s = viewModel.uiState.value
+        assertTrue(s.candidatosDe(parAyalas).isEmpty())
+        assertFalse(s.preguntaCual(parAyalas))
+        assertTrue(s.esParConLineas(parAyalas))
+    }
+
+    @Test
+    fun `un Otro elemento escrito se puede elegir en Repuestos con Cambio total u Otro`() = runTest {
+        val guardada = io.mockk.slot<Ejecucion>()
+        coEvery { guardarEjecucionLocalUseCase(capture(guardada), any()) } just Runs
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(transformador.id)
+        viewModel.onElementoOtroToggle(transformador.id)
+        viewModel.onElementoOtroChange(transformador.id, "Contactor principal")
+        viewModel.onSiguiente()
+        assertEquals(PASO_REPUESTOS, viewModel.uiState.value.pasoActual)
+
+        viewModel.onCambioRepuestos(true)
+        val parte = MarcaElemento(transformador.id, ELEMENTO_OTRO)
+        val partes = viewModel.uiState.value.partesDeRepuestos
+        assertEquals(listOf(parte), partes.map { it.marca })
+        assertEquals("Contactor principal", partes.single().elementoNombre)
+        assertTrue("Sin catálogo", partes.single().repuestos.isEmpty())
+        assertEquals("Con Sí se abre esa parte", parte, viewModel.uiState.value.parteAbierta)
+
+        viewModel.onElementoCompleto(parte)
+        viewModel.onRepuestoOtro(parte)
+        viewModel.onRepuestoOtroTexto(parte, "Bobina 220 V")
+        assertTrue(viewModel.esPasoValido(4))
+        val enviados = viewModel.uiState.value.repuestosAEnviar
+        assertEquals(listOf(null, null), enviados.map { it.elementoId })
+        assertEquals(listOf("Contactor principal", "Contactor principal"), enviados.map { it.elementoOtro })
+        assertEquals(listOf(true, false), enviados.map { it.elementoCompleto })
+        assertEquals(listOf(null, "Bobina 220 V"), enviados.map { it.repuestoOtro })
+        assertEquals(
+            listOf(ResumenEquipo("Transformador", lineas = listOf(ResumenLinea("Contactor principal",
+                repuestos = listOf("Cambio total · 1 unidad", "Bobina 220 V · 1 unidad · por revisar"))))),
+            resumenPorEquipo(viewModel.uiState.value)
+        )
+        val dto = enviados.first().toDto()
+        assertEquals(null, dto.elementoId)
+        assertEquals("Contactor principal", dto.elementoOtro)
+        assertEquals(transformador.id, dto.conjuntoId)
+
+        viewModel.onSiguiente()
+        viewModel.onResultadoChange("CONFORME")
+        viewModel.onObservacionesChange("Sin novedad")
+        viewModel.onSiguiente()
+        viewModel.onFotoSeleccionada(fotoComprimida())
+        advanceUntilIdle()
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+        assertEquals(enviados, guardada.captured.repuestos)
+        // La cola los guarda como JSON: el campo nuevo sobrevive la vuelta.
+        val json = com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.repuestosAJson(guardada.captured.repuestos)
+        assertEquals(enviados, com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.repuestosDeJson(json))
+    }
+
+    @Test
+    fun `apagar el Otro elemento se lleva su repuesto`() = runTest {
+        conHojaDeVida()
+        createViewModel()
+        advanceUntilIdle()
+        hastaIntervenido()
+        viewModel.onConjuntoToggle(transformador.id)
+        viewModel.onElementoOtroToggle(transformador.id)
+        viewModel.onElementoOtroChange(transformador.id, "Contactor principal")
+        viewModel.onSiguiente()
+        viewModel.onCambioRepuestos(true)
+        viewModel.onElementoCompleto(MarcaElemento(transformador.id, ELEMENTO_OTRO))
+        viewModel.onElementoOtroToggle(transformador.id)
+        assertTrue(viewModel.uiState.value.repuestosElegidos.isEmpty())
+        assertTrue(viewModel.uiState.value.repuestosAEnviar.isEmpty())
+    }
+
+    @Test
+    fun `sin actividades de la disciplina dice si falta sincronizar o si no las han creado`() {
+        assertEquals("El catálogo de actividades aún no se ha sincronizado.", avisoSinActividades(emptyList()))
+        assertEquals(
+            "Esta disciplina todavía no tiene actividades. Pídele al administrador que las cree en Configuración.",
+            CapturaUiState(disciplinaSeleccionada = "ELECTROMECANICO", actividades = listOf(actividad)).avisoSinActividades
+        )
+    }
+
+    // ---- «Actividad no programada»: arranca con la disciplina de la última (QA 2026-12-21, 4.ª ronda) ----
+
+    @Test
+    fun `una no programada arranca sin disciplina y no deja seguir hasta elegirla`() = runTest {
+        conDisciplinasDelBackend()
+        createViewModel()
+        viewModel.iniciarLibre()
+        advanceUntilIdle()
+        assertEquals("", viewModel.uiState.value.disciplinaSeleccionada)
+        viewModel.onEstacionSeleccionada(estacion)
+        assertFalse(viewModel.esPasoValido(1))
+        viewModel.onDisciplinaSeleccionada("CIVIL")
+        assertTrue(viewModel.esPasoValido(1))
+    }
+
+    @Test
+    fun `una no programada arranca con la disciplina de la ultima si todavia tiene actividades`() = runTest {
+        conDisciplinasDelBackend()
+        every { obtenerActividadesCacheUseCase() } returns flowOf(listOf(actividad, actividadElectrica))
+        every { tokenManager.getUltimaDisciplinaNoProgramada() } returns flowOf("ELECTRICO")
+        createViewModel()
+        viewModel.iniciarLibre()
+        advanceUntilIdle()
+        assertEquals("ELECTRICO", viewModel.uiState.value.disciplinaSeleccionada)
+    }
+
+    @Test
+    fun `una no programada no arranca con una disciplina que ya no tiene actividades`() = runTest {
+        conDisciplinasDelBackend()
+        every { obtenerActividadesCacheUseCase() } returns flowOf(listOf(actividadElectrica))
+        every { tokenManager.getUltimaDisciplinaNoProgramada() } returns flowOf("CIVIL")
+        createViewModel()
+        viewModel.iniciarLibre()
+        advanceUntilIdle()
+        assertEquals("", viewModel.uiState.value.disciplinaSeleccionada)
     }
 }

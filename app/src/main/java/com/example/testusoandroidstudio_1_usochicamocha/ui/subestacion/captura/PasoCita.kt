@@ -157,7 +157,7 @@ internal fun PasoCita(uiState: CapturaUiState, viewModel: CapturaViewModel) {
             item {
                 TipoMantenimientoSection(
                     uiState, viewModel, OPCIONES_MANT,
-                    ayuda = "Sugerido: correctivo si la cita está vencida, preventivo si no. Cámbialo si se hizo otro tipo."
+                    ayuda = "Sugerido: preventivo, porque es una cita del cronograma. Cámbialo si se hizo otro tipo."
                 )
             }
         }

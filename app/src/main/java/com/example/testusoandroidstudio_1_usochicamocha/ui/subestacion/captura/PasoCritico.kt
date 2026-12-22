@@ -66,6 +66,9 @@ internal fun ComponenteCritico(uiState: CapturaUiState, viewModel: CapturaViewMo
             if (partes.isEmpty()) "¿Cuál componente?" else "¿Otro componente? Escribe cuál · opcional",
             uiState.criticoOtro, "Ej. Válvula de pie", viewModel::onCriticoOtroChange
         )
+        uiState.criticoYaExiste?.let {
+            Text("Ya existe como «$it»: se guarda así.", color = SubestacionColors.Green, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
         // Lo que más se ha escrito en la disciplina: tocar uno lo pone en el campo.
         val sugeridos = uiState.criticosSugeridos
         if (sugeridos.isNotEmpty()) {
@@ -84,7 +87,7 @@ internal fun ComponenteCritico(uiState: CapturaUiState, viewModel: CapturaViewMo
             }
         }
         // Intervenir un componente crítico no es un hallazgo: en Conforme solo se recuerda, no obliga.
-        if (uiState.resultado == "CONFORME") {
+        if (uiState.resultado == RESULTADO_CONFORME) {
             SubestacionType.Hint("Quedó Conforme: ¿quedó algo pendiente? Si es así, cambia el resultado.")
         }
     }

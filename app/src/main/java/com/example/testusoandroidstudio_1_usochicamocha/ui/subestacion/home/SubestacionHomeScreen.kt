@@ -25,6 +25,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +68,8 @@ fun SubestacionHomeScreen(
     onNavigateToCaptura: () -> Unit,
     onNavigateToCronograma: () -> Unit,
     onNavigateToPendientes: () -> Unit,
+    /** La fila «N sin hacer de meses cerrados» abre Pendientes ya en «Vencidas». */
+    onNavigateToVencidas: () -> Unit = onNavigateToPendientes,
     onNavigateToRealizadas: () -> Unit = {},
     onNavigateToCola: () -> Unit,
     onNavigateToOrden: (Long) -> Unit = {},
@@ -106,7 +114,7 @@ fun SubestacionHomeScreen(
 
             SubestacionHeroCard(
                 uiState = uiState,
-                onVerPendientes = onNavigateToPendientes,
+                onVerVencidas = onNavigateToVencidas,
                 onVerCronograma = onNavigateToCronograma,
                 onVerDisciplina = onNavigateToCronogramaDisciplina
             )
@@ -162,7 +170,7 @@ fun SubestacionHomeScreen(
 @Composable
 private fun SubestacionHeroCard(
     uiState: SubestacionHomeUiState,
-    onVerPendientes: () -> Unit,
+    onVerVencidas: () -> Unit,
     onVerCronograma: () -> Unit,
     onVerDisciplina: (String) -> Unit
 ) {
@@ -247,7 +255,7 @@ private fun SubestacionHeroCard(
                                 .padding(horizontal = 13.dp, vertical = 11.dp)
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
+                                TextoUnaLinea(
                                     com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDisciplina(disciplina),
                                     color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp,
                                     modifier = Modifier.weight(1f)
@@ -265,7 +273,7 @@ private fun SubestacionHeroCard(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color.White)
-                            .clickable(onClick = onVerPendientes)
+                            .clickable(onClick = onVerVencidas)
                             .padding(horizontal = 13.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -282,6 +290,42 @@ private fun SubestacionHeroCard(
             }
         }
     }
+}
+
+/**
+ * Texto en una sola línea que nunca se parte a mitad de palabra («Electromecá / nico» en un teléfono de
+ * 1080 px): si no cabe, la letra se achica de a poco hasta [tamanoMinimo]; si ni así cabe, termina en «…».
+ * No se dibuja hasta encontrar el tamaño, para que no se vea saltar.
+ */
+@Composable
+private fun TextoUnaLinea(
+    texto: String,
+    color: Color,
+    fontWeight: FontWeight,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+    tamanoMinimo: TextUnit = 9.sp
+) {
+    var tamano by remember(texto, fontSize) { mutableStateOf(fontSize) }
+    var listo by remember(texto, fontSize) { mutableStateOf(false) }
+    Text(
+        texto,
+        color = color,
+        fontWeight = fontWeight,
+        fontSize = tamano,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.drawWithContent { if (listo) drawContent() },
+        onTextLayout = { r ->
+            val noCabe = r.hasVisualOverflow || (r.lineCount > 0 && r.isLineEllipsized(0))
+            if (noCabe && tamano.value > tamanoMinimo.value) {
+                tamano = maxOf(tamano.value * 0.92f, tamanoMinimo.value).sp
+            } else {
+                listo = true
+            }
+        }
+    )
 }
 
 @Composable

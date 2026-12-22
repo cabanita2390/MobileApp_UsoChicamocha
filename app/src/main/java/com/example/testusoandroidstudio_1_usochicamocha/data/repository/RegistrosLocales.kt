@@ -20,7 +20,9 @@ internal fun marcarRegistrosLocales(
     return citas.map { cita ->
         val propios = porCita[cita.programacionId]
         if (cita.cumple) {
-            cita
+            // Solo se le suma la fecha, y solo si el servidor ya tiene la visita de este teléfono.
+            val fecha = propios?.filter { it.serverId != null }?.maxOfOrNull { it.fecha }
+            if (fecha == null) cita else cita.copy(fechaEjecucion = fecha)
         } else if (propios.isNullOrEmpty()) {
             if (cita.programacionId in rechazadas) cita.copy(noEnviada = true) else cita
         } else {
@@ -29,7 +31,8 @@ internal fun marcarRegistrosLocales(
                 cumple = true,
                 ejecutado = maxOf(cita.ejecutado, propios.size),
                 ejecucionId = serverId,
-                enCola = serverId == null
+                enCola = serverId == null,
+                fechaEjecucion = propios.maxOf { it.fecha }
             )
         }
     }

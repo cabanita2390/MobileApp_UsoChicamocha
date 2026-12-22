@@ -94,7 +94,9 @@ data class ItemRef(
     /** Lo medido en el elemento (D13), en el orden de la medida. */
     val medidas: List<MedidaDetalle> = emptyList(),
     /** Cómo quedó: BUENO, REGULAR o MALO (V61); null si no se dijo. */
-    val estado: String? = null
+    val estado: String? = null,
+    /** false = solo se calificó, no se trabajó en él (V68). */
+    val intervenido: Boolean = true
 )
 
 /** Una medida de un elemento en la visita, con el nombre y la unidad como estaban al registrarla. */

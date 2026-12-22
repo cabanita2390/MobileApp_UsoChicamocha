@@ -134,8 +134,10 @@ internal fun DisciplinaField(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            // Una no programada puede arrancar sin disciplina (QA 2026-12-21, 4.ª ronda).
             Text(
-                nombreDisciplina(valorSeleccionado), color = SubestacionColors.TextPrimary,
+                if (valorSeleccionado.isBlank()) "Elige la disciplina" else nombreDisciplina(valorSeleccionado),
+                color = if (valorSeleccionado.isBlank()) SubestacionColors.TextTertiary else SubestacionColors.TextPrimary,
                 fontWeight = FontWeight.SemiBold, fontSize = 15.sp
             )
             Icon(
@@ -251,7 +253,8 @@ internal fun PasoContexto(uiState: CapturaUiState, viewModel: CapturaViewModel) 
                 onSeleccionar = { viewModel.onDisciplinaSeleccionada(it) }
             )
             SubestacionType.Hint(
-                "El catálogo de abajo es el de ${nombreDisciplina(uiState.disciplinaSeleccionada)}.",
+                if (uiState.disciplinaSeleccionada.isBlank()) "Elige la disciplina para ver su catálogo de actividades."
+                else "El catálogo de abajo es el de ${nombreDisciplina(uiState.disciplinaSeleccionada)}.",
                 modifier = Modifier.padding(top = 7.dp)
             )
             if (uiState.mostrarAlertaDisciplinaEnDesarrollo) {
@@ -496,7 +499,7 @@ internal fun PasoActividad(uiState: CapturaUiState, viewModel: CapturaViewModel)
                 }
             }
             if (uiState.actividadesDisciplina.isEmpty()) {
-                item { SubestacionType.Hint("El catálogo de actividades aún no se ha sincronizado.", color = SubestacionColors.Red) }
+                item { SubestacionType.Hint(uiState.avisoSinActividades, color = SubestacionColors.Red) }
             }
         }
         // Coincidencia exacta estación+actividad contra el cronograma — solo aparece

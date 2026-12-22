@@ -8,8 +8,9 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.Sub
 
 /*
  * «Elegir entre lo marcado»: lo comparten «¿Dónde está el problema?», «¿Se intervino algún componente
- * crítico?» y «¿Cómo quedó cada elemento?». Las tres preguntan sobre lo marcado en «¿Qué se intervino?»,
- * agrupado por equipo, y las dos primeras no preguntan cuando hay un solo elemento: queda en ese.
+ * crítico?» y «¿Cómo quedó cada elemento?», agrupado por equipo. Las dos primeras no preguntan cuando hay un
+ * solo elemento: queda en ese. El crítico sale de lo marcado en «¿Qué se intervino?»; el problema, además de lo que
+ * quedó en Malo; y el estado se pide para todos los elementos.
  */
 
 /**
@@ -25,9 +26,9 @@ internal fun Set<MarcaElemento>.alternar(marca: MarcaElemento): Set<MarcaElement
 
 /** Con un solo elemento marcado no se pregunta: se dice dónde quedó. */
 @Composable
-internal fun QuedaEnLoMarcado(parte: ParteMarcada) {
+internal fun QuedaEnLoMarcado(parte: ParteMarcada, enMalo: Boolean = false) {
     Text(
-        "Queda en lo que marcaste: ${parte.grupo.titulo} › ${parte.elementoNombre}",
+        (if (enMalo) "Queda en lo que pusiste en Malo: " else "Queda en lo que marcaste: ") + "${parte.grupo.titulo} › ${parte.elementoNombre}",
         color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp
     )
 }
@@ -37,7 +38,7 @@ internal fun QuedaEnLoMarcado(parte: ParteMarcada) {
 internal fun PorEquipo(partes: List<ParteMarcada>, fila: @Composable (ParteMarcada) -> Unit) {
     val grupos = partes.groupBy { it.grupo }
     grupos.forEach { (grupo, delGrupo) ->
-        if (grupos.size > 1 || grupo.elegido) TituloConjunto(grupo.conjunto, grupo.titulo)
+        if (grupos.size > 1 || grupo.elegido || grupo.soloUnaParte) TituloConjunto(grupo.conjunto, grupo.titulo)
         delGrupo.forEach { fila(it) }
     }
 }

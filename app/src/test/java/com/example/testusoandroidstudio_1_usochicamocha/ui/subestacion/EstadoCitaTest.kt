@@ -67,4 +67,17 @@ class EstadoCitaTest {
         assertEquals("9/2026", periodoDeCita(cita(2026, 9, cumple = false)))
         assertEquals("Cuando se pueda", etiquetaDeEstado(EstadoCita.CUANDO_SE_PUEDA))
     }
+
+    @Test
+    fun `el grupo sin mes resume como va y la hecha dice su fecha si se sabe`() {
+        assertEquals("1 pendiente, 1 hecha", resumenCuandoSePueda(listOf(EstadoCita.CUANDO_SE_PUEDA, EstadoCita.EJECUTADA)))
+        assertEquals("2 hechas", resumenCuandoSePueda(listOf(EstadoCita.EJECUTADA, EstadoCita.EJECUTADA)))
+        assertEquals("Cuando se pueda · 2026", tituloCuandoSePueda(2026))
+        val hecha = com.example.testusoandroidstudio_1_usochicamocha.domain.model.CitaProgramada(
+            1L, 2026, null, 10L, "Duitama", "BOMBEO", 5L, "Pintura", 1, true
+        )
+        assertEquals("Ejecutada en el año", textoEjecutada(hecha))
+        assertEquals("Ejecutada el 03/09", textoEjecutada(hecha.copy(fechaEjecucion = "2026-09-03")))
+        assertEquals("Ejecutada en septiembre", textoEjecutada(hecha.copy(mes = 9)))
+    }
 }
