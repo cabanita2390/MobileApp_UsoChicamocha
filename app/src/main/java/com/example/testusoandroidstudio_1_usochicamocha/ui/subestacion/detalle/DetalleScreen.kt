@@ -50,6 +50,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDis
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreMes
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionColors
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionShapes
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionEncabezado
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionSyncIconButton
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionType
 
@@ -93,23 +94,8 @@ fun DetalleScreen(
     Scaffold(
         containerColor = SubestacionColors.ScreenBackground,
         topBar = {
-            Column(Modifier.background(SubestacionColors.ScreenBackground).statusBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(20.dp, 18.dp, 20.dp, 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(SubestacionColors.PurpleSurface)
-                            .clickable(onClick = onNavigateBack),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás", tint = SubestacionColors.TextSecondary)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        SubestacionType.ScreenTitle("Detalle del registro")
-                        SubestacionType.ScreenSubtitle("Solo lectura")
-                    }
+            Column(Modifier.background(SubestacionColors.ScreenBackground)) {
+                SubestacionEncabezado(title = "Detalle del registro", subtitle = "Solo lectura", onBack = onNavigateBack) {
                     ConnectionStatusTopBar(isConnected = networkStatus)
                     SubestacionSyncIconButton(onClick = onNavigateToCola)
                 }

@@ -53,6 +53,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeC
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.ColoresDisciplina
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionColors
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.TextoSinPartir
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.coloresDisciplina
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionShapes
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionType
@@ -452,9 +453,9 @@ private fun ChipEquipo(nombre: String, subsistema: String?, seleccionado: Boolea
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
+            TextoSinPartir(
                 nombre, color = if (seleccionado) Color.White else SubestacionColors.TextPrimary,
-                fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, lineHeight = 16.sp, textAlign = TextAlign.Center
+                fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, textAlign = TextAlign.Center
             )
             subsistema?.takeIf { it.isNotBlank() }?.let {
                 Text(
@@ -596,9 +597,9 @@ private fun MosaicoConjunto(
                     }
                 )
             }
-            Text(
+            TextoSinPartir(
                 nombre, color = if (seleccionado) Color.White else SubestacionColors.TextPrimary,
-                fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp, lineHeight = 14.sp, textAlign = TextAlign.Center
+                fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp, textAlign = TextAlign.Center
             )
         }
         if (seleccionado) {
@@ -640,7 +641,7 @@ private fun CasillaElemento(nombre: String, seleccionado: Boolean, pista: String
         }
         Spacer(Modifier.width(9.dp))
         Column {
-            Text(nombre, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, lineHeight = 16.sp)
+            TextoSinPartir(nombre, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
             pista?.let {
                 Text(it, color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp)
             }

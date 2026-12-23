@@ -244,26 +244,30 @@ private fun SubestacionHeroCard(
                         color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.SemiBold, fontSize = 11.sp
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Una fila por disciplina, a todo el ancho: lado a lado, en 360 dp, «Electromecánico» no cabía ni con la
+                // letra más chica (prueba en un Poco X7 Pro 2026-12-23).
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     uiState.porHacerPorDisciplina.forEach { (disciplina, porHacer) ->
-                        Column(
+                        Row(
                             Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color.White.copy(alpha = 0.15f))
                                 .clickable { onVerDisciplina(disciplina) }
-                                .padding(horizontal = 13.dp, vertical = 11.dp)
+                                .padding(horizontal = 13.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                TextoUnaLinea(
-                                    com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDisciplina(disciplina),
-                                    color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text("›", color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                            }
-                            Text("$porHacer", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.padding(top = 4.dp))
-                            Text("por hacer", color = Color.White.copy(alpha = 0.85f), fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp)
+                            TextoUnaLinea(
+                                com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDisciplina(disciplina),
+                                color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text("$porHacer", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                            Text(
+                                " por hacer", color = Color.White.copy(alpha = 0.85f), fontWeight = FontWeight.SemiBold, fontSize = 11.sp,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                            Text("›", color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                         }
                     }
                 }

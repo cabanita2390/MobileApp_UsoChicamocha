@@ -40,7 +40,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.Sub
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionTopBar
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PendientesScreen(
     networkStatus: Boolean,
@@ -83,9 +83,11 @@ fun PendientesScreen(
         containerColor = SubestacionColors.ScreenBackground
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().background(SubestacionColors.ScreenBackground)) {
-            Row(
+            // Si no caben en una fila bajan a la siguiente: apretadas, «Realizadas» se partía («Realizad / as»).
+            FlowRow(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(
                     FiltroPendientes.POR_HACER to Triple("Por hacer", SubestacionColors.Purple, SubestacionColors.PurpleSurface),
@@ -110,7 +112,8 @@ fun PendientesScreen(
                             label,
                             color = if (selected) fg else SubestacionColors.TextSecondary,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp
+                            fontSize = 12.5.sp,
+                            maxLines = 1, softWrap = false
                         )
                     }
                 }
@@ -147,19 +150,25 @@ fun PendientesScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
-                                Text(
-                                    grupo.label.uppercase(),
-                                    color = SubestacionColors.TextMeta,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.5.sp,
-                                    letterSpacing = 1.2.sp
-                                )
-                                Box(Modifier.weight(1f).height(1.dp).background(SubestacionColors.PurpleBorderLight))
+                                // El conteo se mide primero y nunca se parte («2 actividad / es» en 360 dp); el mes y la
+                                // línea se reparten lo que sobra.
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        grupo.label.uppercase(),
+                                        color = SubestacionColors.TextMeta,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 10.5.sp,
+                                        letterSpacing = 1.2.sp
+                                    )
+                                    Spacer(Modifier.width(9.dp))
+                                    Box(Modifier.weight(1f).height(1.dp).background(SubestacionColors.PurpleBorderLight))
+                                }
                                 Text(
                                     "${grupo.citas.size} actividad${if (grupo.citas.size == 1) "" else "es"}",
                                     color = SubestacionColors.TextQuaternary,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 10.5.sp
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1, softWrap = false
                                 )
                             }
                         }
@@ -207,6 +216,7 @@ fun PendientesScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PendienteRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: () -> Unit) {
     val tono = tonoDeEstado(citaUi.estado)
@@ -217,28 +227,28 @@ private fun PendienteRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: ()
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Las píldoras bajan de línea si no caben y la estación va debajo: en una sola fila, en 360 dp, el nombre
+            // se partía letra por letra.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 EstadoPill(etiquetaDeEstado(citaUi.estado), tono.pillBg, tono.pillFg)
                 // Actividad civil hecha fuera de cronograma (sin cita asociada) — se
                 // distingue de una cita programada cumplida, que es el caso normal.
                 if (!citaUi.cita.esProgramada) {
-                    Spacer(Modifier.width(6.dp))
                     EstadoPill("No programada", SubestacionColors.ChipBg, SubestacionColors.TextQuaternary)
                 }
                 // Con dos disciplinas registrables, la píldora va en todas para distinguirlas. Una no programada
                 // guardada antes de Room 61 no sabe su disciplina: va sin píldora (no «Civil» por defecto).
                 if (citaUi.cita.disciplina.isNotBlank()) {
-                    Spacer(Modifier.width(6.dp))
                     com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.DisciplinaPill(citaUi.cita.disciplina)
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    citaUi.cita.estacionNombre,
-                    color = SubestacionColors.TextSecondary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                )
             }
+            Text(
+                citaUi.cita.estacionNombre,
+                color = SubestacionColors.TextSecondary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 6.dp)
+            )
             Spacer(Modifier.height(8.dp))
             Text(
                 citaUi.cita.actividadNombre,
@@ -256,7 +266,7 @@ private fun PendienteRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: ()
                     EstadoCita.EJECUTADA -> if (citaUi.cita.enCola) "Guardado · en cola de envío" else "Registro completo"
                     else -> if (citaUi.cita.noEnviada) MENSAJE_NO_ENVIADA else periodoDeCita(citaUi.cita)
                 }
-                SubestacionType.CardMeta(meta)
+                SubestacionType.CardMeta(meta, modifier = Modifier.weight(1f).padding(end = 8.dp))
                 val soloConsulta = !capturaHabilitada && citaUi.estado != EstadoCita.EJECUTADA
                 val cta = when {
                     citaUi.estado == EstadoCita.EJECUTADA -> "Ver detalle ›"
@@ -267,7 +277,8 @@ private fun PendienteRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: ()
                     cta,
                     color = if (soloConsulta) SubestacionColors.TextQuaternary else SubestacionColors.Purple,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    maxLines = 1, softWrap = false
                 )
             }
         }

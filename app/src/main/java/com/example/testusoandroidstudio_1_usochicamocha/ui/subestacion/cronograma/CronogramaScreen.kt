@@ -3,9 +3,7 @@ package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.cronogra
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -55,8 +53,20 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.das
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.remember
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CronogramaScreen(
     networkStatus: Boolean,
@@ -102,22 +112,44 @@ fun CronogramaScreen(
         Column(Modifier.padding(padding).fillMaxSize().background(SubestacionColors.ScreenBackground)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
+                // Buscador compacto, del mismo alto que el selector de mes: el campo normal mide 56 dp y se veía enorme.
+                val buscarInteraccion = remember { MutableInteractionSource() }
+                val buscarColores = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = SubestacionColors.Purple,
+                    unfocusedBorderColor = SubestacionColors.PurpleBorder,
+                    focusedContainerColor = SubestacionColors.CardBackground,
+                    unfocusedContainerColor = SubestacionColors.CardBackground
+                )
+                BasicTextField(
                     value = uiState.query,
                     onValueChange = { viewModel.onQueryChange(it) },
-                    placeholder = { Text("Buscar…") },
                     singleLine = true,
-                    shape = SubestacionShapes.Input,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SubestacionColors.Purple,
-                        unfocusedBorderColor = SubestacionColors.PurpleBorder,
-                        focusedContainerColor = SubestacionColors.CardBackground,
-                        unfocusedContainerColor = SubestacionColors.CardBackground
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
+                    textStyle = TextStyle(fontSize = 14.sp, color = SubestacionColors.TextPrimary),
+                    cursorBrush = SolidColor(SubestacionColors.Purple),
+                    interactionSource = buscarInteraccion,
+                    modifier = Modifier.weight(1f).heightIn(min = ALTO_FILTRO)
+                ) { campo ->
+                    OutlinedTextFieldDefaults.DecorationBox(
+                        value = uiState.query,
+                        innerTextField = campo,
+                        enabled = true,
+                        singleLine = true,
+                        visualTransformation = VisualTransformation.None,
+                        interactionSource = buscarInteraccion,
+                        placeholder = { Text("Buscar…", fontSize = 14.sp, maxLines = 1) },
+                        colors = buscarColores,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        container = {
+                            OutlinedTextFieldDefaults.ContainerBox(
+                                enabled = true, isError = false, interactionSource = buscarInteraccion,
+                                colors = buscarColores, shape = SubestacionShapes.Input
+                            )
+                        }
+                    )
+                }
                 MesSelector(
                     anio = uiState.anio,
                     mes = uiState.mes,
@@ -125,16 +157,18 @@ fun CronogramaScreen(
                 )
             }
             // Filtro por disciplina: Todas y las que se registran desde el móvil, con cuántas citas tiene cada una este mes.
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Si no caben en una fila bajan a la siguiente: con scroll horizontal el último quedaba cortado y parecía un error.
+            FlowRow(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 (listOf<Pair<String?, String>>(null to "Todas") + disciplinas.filter { it.capturaMovil }.map { it.codigo to it.nombre })
                     .forEach { (codigo, etiqueta) ->
                     val on = uiState.filtroDisciplina == codigo
                     Box(
                         Modifier
-                            .heightIn(min = 38.dp)
+                            .heightIn(min = 36.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .background(if (on) SubestacionColors.Purple else SubestacionColors.PurpleSurface)
                             .clickable { viewModel.onFiltroDisciplina(codigo) }
@@ -311,9 +345,9 @@ private fun CitaRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: () -> U
                 EstadoPill(etiquetaDeEstado(citaUi.estado), tono.pillBg, tono.pillFg)
                 Spacer(Modifier.width(6.dp))
                 com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.DisciplinaPill(citaUi.cita.disciplina)
-                Spacer(Modifier.width(8.dp))
-                SubestacionType.Hint(metaDeCita(citaUi))
             }
+            // Debajo de las píldoras: al lado se partía letra por letra («Ejec / utad / a el») en 360 dp.
+            SubestacionType.Hint(metaDeCita(citaUi), modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(8.dp))
             Text(
                 citaUi.cita.actividadNombre,
@@ -333,7 +367,8 @@ private fun CitaRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: () -> U
                         citaUi.estado != EstadoCita.EJECUTADA -> "Sin registrar"
                         citaUi.cita.enCola -> "Guardado · en cola de envío"
                         else -> "Registro completo con evidencia"
-                    }
+                    },
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
                 val soloConsulta = !capturaHabilitada && citaUi.estado != EstadoCita.EJECUTADA
                 val cta = when {
@@ -346,7 +381,8 @@ private fun CitaRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: () -> U
                     cta,
                     color = if (soloConsulta) SubestacionColors.TextQuaternary else SubestacionColors.Purple,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 11.5.sp
+                    fontSize = 11.5.sp,
+                    maxLines = 1, softWrap = false
                 )
             }
         }
@@ -364,6 +400,9 @@ private fun metaDeCita(citaUi: CitaUi): String = when (citaUi.estado) {
     EstadoCita.CUANDO_SE_PUEDA -> "Sin mes fijo · hasta el 31/12"
 }
 
+/** Alto del buscador y del selector de mes, iguales para que la fila se vea pareja. */
+private val ALTO_FILTRO = 46.dp
+
 /** Selector de mes compacto tipo píldora morada — equivalente al `<select>` del mock. */
 @Composable
 private fun MesSelector(anio: Int, mes: Int, onSeleccionar: (Int, Int) -> Unit) {
@@ -371,12 +410,13 @@ private fun MesSelector(anio: Int, mes: Int, onSeleccionar: (Int, Int) -> Unit) 
     Box {
         Row(
             Modifier
-                .width(118.dp)
+                .widthIn(min = 108.dp)
+                .heightIn(min = ALTO_FILTRO)
                 .clip(SubestacionShapes.Input)
                 .background(SubestacionColors.PurpleSurface)
                 .border(1.5.dp, SubestacionColors.PurpleBorder, SubestacionShapes.Input)
                 .clickable { expanded = true }
-                .padding(horizontal = 10.dp, vertical = 11.dp),
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {

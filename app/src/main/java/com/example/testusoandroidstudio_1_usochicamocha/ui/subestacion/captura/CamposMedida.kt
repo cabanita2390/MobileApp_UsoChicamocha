@@ -35,6 +35,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,6 +49,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionColors
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.TextoSinPartir
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionShapes
 
 /**
@@ -146,6 +148,11 @@ private fun CampoNumero(m: MedidaCatalogo, valor: String, lectura: LecturaMedida
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(m.nombre, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+        // El rango va aquí y no en el placeholder: «Ej. dentro de -10 a 10 mm» se partía en dos líneas y dejaba la
+        // unidad en medio de la casilla (prueba en un Poco X7 Pro 2026-12-23).
+        textoRango(m)?.let { rango ->
+            Text("Rango: $rango", color = SubestacionColors.TextTertiary, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = campo.copy(text = valor),
@@ -153,8 +160,8 @@ private fun CampoNumero(m: MedidaCatalogo, valor: String, lectura: LecturaMedida
                     campo = it
                     if (it.text != valor) onChange(it.text)
                 },
-                placeholder = { Text(textoRango(m)?.let { "Ej. dentro de $it" } ?: "Escribe el número") },
-                suffix = m.unidad?.let { u -> { Text(u, color = SubestacionColors.TextTertiary) } },
+                placeholder = { Text("Número", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                suffix = m.unidad?.let { u -> { Text(u, color = SubestacionColors.TextTertiary, maxLines = 1) } },
                 isError = error != null,
                 supportingText = aviso?.let { a -> { Text(a, color = colorAviso, fontWeight = FontWeight.SemiBold) } },
                 singleLine = true,
@@ -217,9 +224,9 @@ private fun Opciones(titulo: String, opciones: List<Pair<String, String>>, elegi
                             .padding(horizontal = if (columnas > 2) 4.dp else 8.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
+                        TextoSinPartir(
                             texto, color = if (on) Color.White else SubestacionColors.TextPrimary,
-                            fontWeight = FontWeight.ExtraBold, fontSize = if (columnas > 2) 12.sp else 13.sp, lineHeight = 16.sp, textAlign = TextAlign.Center
+                            fontWeight = FontWeight.ExtraBold, fontSize = if (columnas > 2) 12.sp else 13.sp, textAlign = TextAlign.Center
                         )
                     }
                 }

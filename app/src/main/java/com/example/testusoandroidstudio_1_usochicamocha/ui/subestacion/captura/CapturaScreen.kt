@@ -37,6 +37,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionColors
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionShapes
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.EtiquetaEncabezado
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionEncabezado
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionSyncIconButton
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionType
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.dashedBorder
@@ -181,42 +183,23 @@ fun CapturaScreen(
     Scaffold(
         containerColor = SubestacionColors.ScreenBackground,
         topBar = {
-            Column(Modifier.background(SubestacionColors.ScreenBackground).statusBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(20.dp, 18.dp, 20.dp, 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            Column(Modifier.background(SubestacionColors.ScreenBackground)) {
+                SubestacionEncabezado(
+                    title = when {
+                        uiState.saveCompleted -> if (uiState.esEdicion) "Cambios guardados" else "Registro guardado"
+                        uiState.esEdicion -> "Editar registro"
+                        else -> "Inspección y mantenimiento"
+                    },
+                    subtitle = null,
+                    onBack = { volverOSalir() },
+                    paddingInferior = 6.dp,
+                    etiqueta = if (!uiState.saveCompleted && (uiState.esEdicion || uiState.programacionId != null)) {
+                        {
+                            if (uiState.esEdicion) EtiquetaEncabezado("editando", SubestacionColors.Red, SubestacionColors.RedBg)
+                            else EtiquetaEncabezado("Datos de la cita", SubestacionColors.Green, SubestacionColors.GreenBg)
+                        }
+                    } else null
                 ) {
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SubestacionColors.PurpleSurface)
-                            .clickable { volverOSalir() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás",
-                            tint = SubestacionColors.TextSecondary
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        SubestacionType.ScreenTitle(
-                            when {
-                                uiState.saveCompleted -> if (uiState.esEdicion) "Cambios guardados" else "Registro guardado"
-                                uiState.esEdicion -> "Editar registro"
-                                else -> "Inspección y mantenimiento"
-                            }
-                        )
-                    }
-                    if (!uiState.saveCompleted && (uiState.esEdicion || uiState.programacionId != null)) {
-                        Text(
-                            if (uiState.esEdicion) "editando" else "Datos de la cita",
-                            color = if (uiState.esEdicion) SubestacionColors.Red else SubestacionColors.Green,
-                            fontWeight = FontWeight.Bold, fontSize = 11.sp,
-                            modifier = Modifier.padding(end = 10.dp)
-                        )
-                    }
                     SubestacionSyncIconButton(onClick = onNavigateToCola)
                 }
                 if (!uiState.saveCompleted) {

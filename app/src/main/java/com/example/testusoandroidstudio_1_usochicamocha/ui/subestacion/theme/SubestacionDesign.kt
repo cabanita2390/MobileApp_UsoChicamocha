@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,15 +97,17 @@ object SubestacionShapes {
 /** Jerarquía tipográfica 1:1 con los `font:` inline del mock (peso/tamaño/color). */
 object SubestacionType {
     @Composable
-    fun ScreenTitle(text: String, modifier: Modifier = Modifier) = Text(
+    fun ScreenTitle(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) = Text(
         text, modifier = modifier, color = SubestacionColors.TextPrimary,
-        fontWeight = FontWeight.ExtraBold, fontSize = 19.sp
+        fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, lineHeight = 23.sp,
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis
     )
 
     @Composable
-    fun ScreenSubtitle(text: String, modifier: Modifier = Modifier) = Text(
+    fun ScreenSubtitle(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) = Text(
         text, modifier = modifier, color = SubestacionColors.TextTertiary,
-        fontWeight = FontWeight.Medium, fontSize = 11.5.sp
+        fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 15.sp,
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis
     )
 
     /** Etiqueta de sección tipo "FECHA DE EJECUCIÓN" / "TIPO DE ACTIVIDAD". */

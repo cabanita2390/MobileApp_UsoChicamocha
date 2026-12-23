@@ -2,12 +2,15 @@ package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
@@ -30,18 +33,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStatusTopBar
 
 /**
- * Header universal del mock (`Formulario Civil en pasos/Subestaciones Civil.dc.html`,
- * líneas ~22-31): botón atrás cuadrado morado a la izquierda, título+subtítulo al
- * centro, botón de sincronización (⇅) cuadrado morado a la derecha con una píldora
- * roja de conteo si hay registros pendientes — igual en TODAS las pantallas de
- * Subestaciones, no un TopAppBar distinto por pantalla. `onSyncClick` en null oculta
- * el botón (se usa así en la propia pantalla de Cola).
+ * Header universal de Subestaciones, igual en TODAS las pantallas. Va en dos filas: arriba el botón atrás y, a la
+ * derecha, el estado de conexión y «Pendientes de enviar»; debajo el título y el subtítulo a todo el ancho. En una
+ * sola fila el título quedaba apretado entre los botones y se partía en pedazos («Estacio / nes de / Bombeo»,
+ * prueba en un Poco X7 Pro 2026-12-23). `onSyncClick` en null oculta el botón (se usa así en la propia Cola).
  */
 @Composable
 fun SubestacionTopBar(
@@ -52,46 +54,73 @@ fun SubestacionTopBar(
     networkStatus: Boolean? = null,
     modifier: Modifier = Modifier
 ) {
-    val pendingCount = if (onSyncClick != null) {
-        val badgeViewModel: PendingSyncBadgeViewModel = hiltViewModel()
-        val count by badgeViewModel.pendingCount.collectAsState()
-        count
-    } else 0
+    SubestacionEncabezado(
+        title = title,
+        subtitle = subtitle,
+        onBack = onBack,
+        modifier = modifier,
+        acciones = {
+            if (networkStatus != null) ConnectionStatusTopBar(isConnected = networkStatus)
+            if (onSyncClick != null) SubestacionSyncIconButton(onClick = onSyncClick)
+        }
+    )
+}
 
-    Row(
-        modifier = modifier
+/**
+ * El encabezado en dos filas, para las pantallas que arman su propio contenido (Captura, Detalle). [etiqueta] va
+ * pegada al título («Datos de la cita», «editando»); [acciones] a la derecha del botón atrás.
+ */
+@Composable
+fun SubestacionEncabezado(
+    title: String,
+    subtitle: String?,
+    onBack: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    etiqueta: (@Composable () -> Unit)? = null,
+    paddingInferior: Dp = 12.dp,
+    acciones: @Composable RowScope.() -> Unit = {}
+) {
+    Column(
+        modifier
             .fillMaxWidth()
             .background(SubestacionColors.ScreenBackground)
             .statusBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = paddingInferior)
     ) {
-        if (onBack != null) {
-            SubestacionSquareIconButton(
-                icon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás", tint = SubestacionColors.TextSecondary) },
-                onClick = onBack
-            )
-        }
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 38.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SubestacionType.ScreenTitle(title)
-            SubestacionType.ScreenSubtitle(subtitle, modifier = Modifier.padding(top = 2.dp))
+            if (onBack != null) {
+                SubestacionSquareIconButton(
+                    icon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás", tint = SubestacionColors.TextSecondary) },
+                    onClick = onBack
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            acciones()
         }
-        if (networkStatus != null) {
-            ConnectionStatusTopBar(isConnected = networkStatus)
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            SubestacionType.ScreenTitle(title, maxLines = 2, modifier = Modifier.weight(1f, fill = false))
+            if (etiqueta != null) {
+                Spacer(Modifier.width(8.dp))
+                etiqueta()
+            }
         }
-        if (onSyncClick != null) {
-            SubestacionSquareIconButton(
-                icon = { Icon(Icons.Filled.SwapVert, contentDescription = null, tint = SubestacionColors.Purple) },
-                onClick = onSyncClick,
-                badgeCount = pendingCount,
-                etiqueta = ETIQUETA_PENDIENTES
-            )
+        if (!subtitle.isNullOrBlank()) {
+            SubestacionType.ScreenSubtitle(subtitle, maxLines = 2, modifier = Modifier.padding(top = 2.dp))
         }
     }
+}
+
+/** Píldora pegada al título del encabezado: «Datos de la cita» (verde), «editando» (rojo). */
+@Composable
+fun EtiquetaEncabezado(texto: String, color: Color, fondo: Color) {
+    Text(
+        texto, color = color, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(fondo).padding(horizontal = 9.dp, vertical = 3.dp)
+    )
 }
 
 /** Expuesto para pantallas con header custom (ej. el wizard de Captura, que agrega un flag de estado entre el título y este botón). */
