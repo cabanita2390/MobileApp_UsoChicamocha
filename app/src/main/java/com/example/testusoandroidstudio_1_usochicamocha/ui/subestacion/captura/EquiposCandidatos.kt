@@ -57,6 +57,18 @@ internal fun candidatosDeOtraEspecialidad(
 }
 
 /**
+ * De los candidatos de otra especialidad, los que pueden ser un equipo de [conjunto] (decisión 2026-12-23: en un
+ * conjunto nuevo «¿Cuál?» ofrecía válvulas y sensores que no tenían nada que ver). Un equipo con tipo solo se ofrece
+ * si su tipo aplica al conjunto: es el tipo por defecto del conjunto, o el conjunto ya tiene filas de ese tipo (el
+ * tipo tiene componentes de esta disciplina y hay equipos suyos en el conjunto). Un equipo sin tipo se sigue
+ * ofreciendo, como antes: no hay con qué saber si es el mismo.
+ */
+internal fun candidatosParaConjunto(candidatos: List<EquipoCatalogo>, conjunto: ItemIntervenido): List<EquipoCatalogo> {
+    val tiposDelConjunto = (conjunto.todasLasFilas.mapNotNull { it.tipoEquipoId } + listOfNotNull(conjunto.tipoEquipoId)).toSet()
+    return candidatos.filter { it.tipoEquipoId == null || it.tipoEquipoId in tiposDelConjunto }
+}
+
+/**
  * Qué se pregunta en «¿Cuál …?»; null = no se pregunta.
  * - Por par: como siempre (varios por estación y más de uno cargado); nunca se ofrecen de otra especialidad.
  * - Uno por estación: solo si no tiene equipo en este conjunto y hay candidatos; se elige uno o «Otro».

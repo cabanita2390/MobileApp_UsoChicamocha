@@ -1,6 +1,7 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura
 
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.Disciplina
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido
 import org.junit.Assert.assertEquals
@@ -84,5 +85,25 @@ class EquiposCandidatosTest {
     fun `la pista dice la especialidad del equipo`() {
         assertEquals("de Electromecánico", pistaEspecialidad(motorA1, conjuntos, disciplinas))
         assertNull(pistaEspecialidad(deConjuntoDesconocido, conjuntos, disciplinas))
+    }
+    @Test
+    fun `un candidato con tipo solo sale si su tipo aplica al conjunto`() {
+        val motorConTipo = motorA1.copy(tipoEquipoId = 3L)
+        val valvula = EquipoCatalogo(9L, 10L, parEM.id, "Válvula mariposa", conjuntoIds = listOf(parEM.id), tipoEquipoId = 5L)
+        val sinTipo = motorA1.copy(id = 10L, nombre = "Motor viejo")
+        val candidatos = listOf(motorConTipo, valvula, sinTipo)
+        // «Motores» ya tiene filas del tipo 3 (sus motores lo usan): sale el motor; la válvula (tipo 5) no.
+        val conFilas = motores.copy(filas = listOf(ElementoDeConjunto(1L, "Rodamientos", tipoEquipoId = 3L), ElementoDeConjunto(2L, "Bornera")))
+        assertEquals(listOf(motorConTipo, sinTipo), candidatosParaConjunto(candidatos, conFilas))
+        // Un conjunto nuevo, sin filas de tipos: solo los que no tienen tipo (como antes).
+        assertEquals(listOf(sinTipo), candidatosParaConjunto(candidatos, motores))
+        // El tipo por defecto del conjunto también cuenta.
+        assertEquals(listOf(valvula, sinTipo), candidatosParaConjunto(candidatos, motores.copy(tipoEquipoId = 5L)))
+    }
+
+    @Test
+    fun `un conjunto nuevo sin candidatos que apliquen no pregunta cual`() {
+        val valvula = EquipoCatalogo(9L, 10L, parEM.id, "Válvula mariposa", conjuntoIds = listOf(parEM.id), tipoEquipoId = 5L)
+        assertNull(preguntaEquipo(motores, emptyList(), candidatosParaConjunto(listOf(valvula), motores)))
     }
 }

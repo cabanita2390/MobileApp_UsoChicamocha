@@ -370,11 +370,12 @@ data class CapturaUiState(
 
     /**
      * Equipos de la estación de otra especialidad (no están en ningún conjunto de esta disciplina) que se ofrecen en
-     * «¿Cuál …?» para no crear un equipo repetido (QA 2026-12-21). Solo en disciplinas con equipos y fuera de un par.
+     * «¿Cuál …?» para no crear un equipo repetido (QA 2026-12-21), si su tipo aplica al conjunto (2026-12-23). Solo en
+     * disciplinas con equipos y fuera de un par.
      */
     fun candidatosDe(conjunto: ItemIntervenido): List<EquipoCatalogo> =
         if (conjunto.esPar || !disciplinas.usaEquipos(disciplinaSeleccionada)) emptyList()
-        else candidatosDeOtraEspecialidad(equipos, estacionId, itemsIntervenidos, disciplinaSeleccionada)
+        else candidatosParaConjunto(candidatosDeOtraEspecialidad(equipos, estacionId, itemsIntervenidos, disciplinaSeleccionada), conjunto)
 
     /** Qué se pregunta en «¿Cuál …?» de un conjunto (ver [preguntaEquipo]); null = no se pregunta. */
     fun preguntaEquipoDe(conjunto: ItemIntervenido): PreguntaEquipo? =
