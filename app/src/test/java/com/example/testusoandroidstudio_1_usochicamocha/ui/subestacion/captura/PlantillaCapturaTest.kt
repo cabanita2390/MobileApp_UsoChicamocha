@@ -187,10 +187,17 @@ class PlantillaCapturaTest {
     }
 
     @Test
-    fun `la linea nueva pregunta solo lo propio porque el servidor crea el motor y la bomba sin tipo`() {
-        val s = estado(par.copy(tipoEquipoId = 3L), emptyList())
-            .copy(conjuntosSeleccionados = setOf(500L), partesLinea = mapOf((500L to LINEA_NUEVA) to ElementoDeConjunto.AMBOS))
-        assertEquals(listOf(603L), s.gruposElementos.single().elementos.map { it.id })
+    fun `la linea nueva pregunta lo de los tipos por defecto del motor y de la bomba del conjunto`() {
+        fun nueva(c: ItemIntervenido, parte: String) = estado(c, emptyList())
+            .copy(conjuntosSeleccionados = setOf(500L), partesLinea = mapOf((500L to LINEA_NUEVA) to parte))
+        // Sin tipos por defecto: solo lo propio.
+        assertEquals(listOf(603L), nueva(par, ElementoDeConjunto.AMBOS).gruposElementos.single().elementos.map { it.id })
+        // Con los dos: lo del tipo del motor (3), lo del de la bomba (8) y lo propio; con «Bomba», lo de la bomba.
+        val conTipos = par.copy(tipoEquipoId = 3L, tipoEquipoBombaId = 8L)
+        assertEquals(listOf(601L, 602L, 603L), nueva(conTipos, ElementoDeConjunto.AMBOS).gruposElementos.single().elementos.map { it.id })
+        assertEquals(listOf(602L, 603L), nueva(conTipos, ElementoDeConjunto.BOMBA).gruposElementos.single().elementos.map { it.id })
+        // Solo el del motor.
+        assertEquals(listOf(601L, 603L), nueva(par.copy(tipoEquipoId = 3L), ElementoDeConjunto.AMBOS).gruposElementos.single().elementos.map { it.id })
     }
 
     // ---- Del servidor a la caché ----
@@ -210,6 +217,9 @@ class PlantillaCapturaTest {
         assertEquals(listOf(null, 31L), cache.map { it.tipoComponenteId })
         assertEquals(listOf(0, 1), cache.map { it.orden })
         assertEquals(4L, dto.toEntity(ItemIntervenido.CONJUNTO).tipoEquipoId)
+        val parDto = dto.copy(esPar = true, tipoEquipoId = 3L, tipoEquipoBombaId = 8L).toEntity(ItemIntervenido.CONJUNTO).toDomain()
+        assertEquals(3L, parDto.tipoEquipoId)
+        assertEquals(8L, parDto.tipoEquipoBombaId)
     }
 
     @Test

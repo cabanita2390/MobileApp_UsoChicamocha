@@ -37,8 +37,13 @@ data class ItemIntervenido(
      * motor, a la bomba o a los dos según su [ElementoDeConjunto.destino].
      */
     val esPar: Boolean = false,
-    /** Solo conjuntos (backend V74): tipo de los equipos que nacen con la primera visita en él; null = ninguno. */
+    /**
+     * Solo conjuntos (backend V74): tipo de los equipos que nacen con la primera visita en él (en un par, el del motor de
+     * la línea nueva); null = ninguno.
+     */
     val tipoEquipoId: Long? = null,
+    /** Solo conjuntos por par (backend V74): tipo de la bomba de la línea nueva; null = ninguno. */
+    val tipoEquipoBombaId: Long? = null,
     /**
      * Solo conjuntos (backend V74): todas sus filas, las propias y las que vienen de los tipos de equipo (el mismo
      * elemento puede venir varias veces), en el orden del servidor. Vacío = solo [elementos] (sin tipos o caché vieja).

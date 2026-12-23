@@ -229,7 +229,7 @@ internal fun conParteDeLinea(s: CapturaUiState, conjuntoId: Long, lineaId: Long,
     val subsistemaId = subsistemaDeLinea(lineaId)
     val linea = n.lineasDe(conjunto).firstOrNull { it.id == lineaId }
     // Lo que se le pregunta a la línea (backend V74: lo propio más lo del tipo del motor y de la bomba).
-    val deLaPlantilla = conjunto.paraPlantillas(linea?.plantillas().orEmpty())
+    val deLaPlantilla = conjunto.paraPlantillas(linea?.plantillas(conjunto).orEmpty())
     val grupo = GrupoElementos(deLaPlantilla, null, "", subsistemaId = subsistemaId, parte = parte)
     val equipos = linea?.equiposDe(parte).orEmpty().map { it.id }
     val deLaLinea = { m: MarcaElemento -> m.conjuntoId == conjuntoId && m.subsistemaId == subsistemaId }
@@ -322,7 +322,7 @@ internal fun repuestosCompartidosAlMotor(s: CapturaUiState): CapturaUiState {
         val equipo = m.equipoId ?: return@forEach
         val conjunto = conjuntoConId(s.itemsIntervenidos, m.conjuntoId) ?: return@forEach
         val par = s.lineasDe(conjunto).firstOrNull { it.id == linea }
-        val elemento = conjunto.paraPlantillas(par?.plantillas().orEmpty()).elementos.firstOrNull { it.id == m.elementoId }
+        val elemento = conjunto.paraPlantillas(par?.plantillas(conjunto).orEmpty()).elementos.firstOrNull { it.id == m.elementoId }
         val compartido = elemento != null && (elemento.destino == null || elemento.destino == ElementoDeConjunto.AMBOS)
         if (elemento?.piezaUnica == true) return@forEach
         if (!compartido || par == null || !par.completa || par.motor == null || equipo == par.motor.id) return@forEach

@@ -18,7 +18,9 @@ data class ItemCatalogoDto(
     /** Solo conjuntos (backend V61): se marca por línea y el servidor reparte al motor y a la bomba. */
     @SerializedName("esPar") val esPar: Boolean? = null,
     /** Solo conjuntos (backend V74): tipo de los equipos que nacen con la primera visita; null = ninguno. */
-    @SerializedName("tipoEquipoId") val tipoEquipoId: Long? = null
+    @SerializedName("tipoEquipoId") val tipoEquipoId: Long? = null,
+    /** Solo conjuntos por par (backend V74): tipo de la bomba que nace con la primera visita (tipoEquipoId es el del motor). */
+    @SerializedName("tipoEquipoBombaId") val tipoEquipoBombaId: Long? = null
 )
 
 /** Espejo de ElementoDeConjuntoResponse: un elemento dentro de un conjunto. */
@@ -166,5 +168,5 @@ fun repuestosDeCache(json: String): List<com.example.testusoandroidstudio_1_usoc
 fun ItemCatalogoDto.toEntity(tipo: String) = ItemIntervenidoCacheEntity(
     tipo = tipo, id = id, nombre = nombre, disciplina = disciplina, icono = icono,
     variosEquipos = variosEquipos == true, llevaHoras = llevaHoras == true, esPar = esPar == true,
-    tipoEquipoId = tipoEquipoId
+    tipoEquipoId = tipoEquipoId, tipoEquipoBombaId = tipoEquipoBombaId
 )

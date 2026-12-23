@@ -86,5 +86,10 @@ fun ItemIntervenido.filaPara(elementoId: Long, plantilla: Plantilla? = null): El
 /** El conjunto tiene ese elemento (propio o de algún tipo de equipo). */
 fun ItemIntervenido.tieneElemento(elementoId: Long): Boolean = todasLasFilas.any { it.id == elementoId }
 
-/** Las plantillas de una línea de un par: la del motor y la de la bomba (la línea nueva no tiene equipos). */
-fun LineaPar.plantillas(): List<Plantilla> = equiposDe(null).map { it.plantilla() }
+/**
+ * Las plantillas de una línea de un par: la del motor y la de la bomba. La línea nueva todavía no tiene equipos: el
+ * servidor crea el motor y la bomba con los tipos por defecto del conjunto (el del motor y el de la bomba).
+ */
+fun LineaPar.plantillas(conjunto: ItemIntervenido): List<Plantilla> =
+    if (nueva) listOf(Plantilla(conjunto.tipoEquipoId), Plantilla(conjunto.tipoEquipoBombaId))
+    else equiposDe(null).map { it.plantilla() }

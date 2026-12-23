@@ -22,10 +22,13 @@ data class ItemIntervenidoCacheEntity(
     /** Solo conjuntos (backend V61, Room 66): por par motor-bomba, se marca por línea. */
     @ColumnInfo(defaultValue = "0") val esPar: Boolean = false,
     /** Solo conjuntos (backend V74, Room 72): tipo de los equipos que nacen con la primera visita; null = ninguno. */
-    val tipoEquipoId: Long? = null
+    val tipoEquipoId: Long? = null,
+    /** Solo conjuntos por par (backend V74, Room 72): tipo de la bomba de la línea nueva; tipoEquipoId es el del motor. */
+    val tipoEquipoBombaId: Long? = null
 )
 
 fun ItemIntervenidoCacheEntity.toDomain() = ItemIntervenido(
     id = id, nombre = nombre, disciplina = disciplina, tipo = tipo, icono = icono,
-    variosEquipos = variosEquipos, llevaHoras = llevaHoras, esPar = esPar, tipoEquipoId = tipoEquipoId
+    variosEquipos = variosEquipos, llevaHoras = llevaHoras, esPar = esPar, tipoEquipoId = tipoEquipoId,
+    tipoEquipoBombaId = tipoEquipoBombaId
 )

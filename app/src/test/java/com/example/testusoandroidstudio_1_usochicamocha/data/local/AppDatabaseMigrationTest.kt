@@ -734,6 +734,7 @@ class AppDatabaseMigrationTest {
             val conjunto = kotlinx.coroutines.runBlocking { db.itemIntervenidoCacheDao().getAllFlow().first() }.single()
             assertEquals(true, conjunto.esPar)
             assertEquals(null, conjunto.tipoEquipoId)
+            assertEquals(null, conjunto.tipoEquipoBombaId)
             val equipo = kotlinx.coroutines.runBlocking { db.equipoCacheDao().getAllFlow().first() }.single()
             assertEquals("Motor 1", equipo.nombre)
             assertEquals(5L, equipo.subsistemaId)

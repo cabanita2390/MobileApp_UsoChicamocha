@@ -459,9 +459,9 @@ data class CapturaUiState(
                 lineasEnVisita(c).filter { !it.preguntaParte || parteDe(c.id, it) != null }.map { l ->
                     val parte = parteDe(c.id, l)
                     val solo = l.nombreSolo(parte)?.let { " · $it" }.orEmpty()
-                    // Lo del motor y lo de la bomba de la línea. La línea nueva: el servidor crea el motor y la bomba sin
-                    // tipo (CatalogoEquipos.crearParPorPrimeraVisita), así que solo lo propio del conjunto.
-                    GrupoElementos(c.paraPlantillas(l.plantillas()), null, "${c.nombre} · ${l.nombre}$solo", elegido = lineas.size > 1, subsistemaId = l.subsistemaId, parte = parte,
+                    // Lo del motor y lo de la bomba de la línea. La línea nueva: el servidor crea el motor y la bomba con
+                    // los tipos por defecto del conjunto (CatalogoEquipos.crearParPorPrimeraVisita).
+                    GrupoElementos(c.paraPlantillas(l.plantillas(c)), null, "${c.nombre} · ${l.nombre}$solo", elegido = lineas.size > 1, subsistemaId = l.subsistemaId, parte = parte,
                         tituloLinea = "${c.nombre} · ${l.nombre}", lineaNueva = l.nueva)
                 }
             } else if (preguntaCual(c)) {

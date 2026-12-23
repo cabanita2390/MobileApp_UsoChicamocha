@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 72,
-    "identityHash": "78796650e7cceb86821623b6fcf8133b",
+    "identityHash": "e553f6adfd760ad99ffe39408a183b05",
     "entities": [
       {
         "tableName": "pending_forms",
@@ -2200,7 +2200,7 @@
       },
       {
         "tableName": "mant_intervenido_cache",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`tipo` TEXT NOT NULL, `id` INTEGER NOT NULL, `nombre` TEXT NOT NULL, `disciplina` TEXT NOT NULL, `icono` TEXT, `variosEquipos` INTEGER NOT NULL DEFAULT 0, `llevaHoras` INTEGER NOT NULL DEFAULT 0, `esPar` INTEGER NOT NULL DEFAULT 0, `tipoEquipoId` INTEGER, PRIMARY KEY(`tipo`, `id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`tipo` TEXT NOT NULL, `id` INTEGER NOT NULL, `nombre` TEXT NOT NULL, `disciplina` TEXT NOT NULL, `icono` TEXT, `variosEquipos` INTEGER NOT NULL DEFAULT 0, `llevaHoras` INTEGER NOT NULL DEFAULT 0, `esPar` INTEGER NOT NULL DEFAULT 0, `tipoEquipoId` INTEGER, `tipoEquipoBombaId` INTEGER, PRIMARY KEY(`tipo`, `id`))",
         "fields": [
           {
             "fieldPath": "tipo",
@@ -2256,6 +2256,12 @@
           {
             "fieldPath": "tipoEquipoId",
             "columnName": "tipoEquipoId",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "tipoEquipoBombaId",
+            "columnName": "tipoEquipoBombaId",
             "affinity": "INTEGER",
             "notNull": false
           }
@@ -2612,7 +2618,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '78796650e7cceb86821623b6fcf8133b')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e553f6adfd760ad99ffe39408a183b05')"
     ]
   }
 }

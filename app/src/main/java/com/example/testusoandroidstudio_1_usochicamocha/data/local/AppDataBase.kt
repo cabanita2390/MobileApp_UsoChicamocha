@@ -1202,6 +1202,7 @@ abstract class AppDatabase : RoomDatabase() {
                 database.execSQL("DROP TABLE `mant_conjunto_elemento_cache`")
                 database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache_new` RENAME TO `mant_conjunto_elemento_cache`")
                 database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `tipoEquipoId` INTEGER")
+                database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `tipoEquipoBombaId` INTEGER")
                 database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `tipoEquipoId` INTEGER")
                 database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `componentesQuitados` TEXT NOT NULL DEFAULT ''")
             }
