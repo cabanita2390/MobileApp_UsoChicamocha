@@ -30,7 +30,7 @@ class AppDatabaseMigrationTest {
     private val nombreDb = "migracion_test.db"
 
     private companion object {
-        const val VERSION_ACTUAL = 71
+        const val VERSION_ACTUAL = 72
     }
 
     @Before
@@ -49,7 +49,8 @@ class AppDatabaseMigrationTest {
         AppDatabase.MIGRATION_59_60, AppDatabase.MIGRATION_60_61, AppDatabase.MIGRATION_61_62,
         AppDatabase.MIGRATION_62_63, AppDatabase.MIGRATION_63_64, AppDatabase.MIGRATION_64_65,
         AppDatabase.MIGRATION_65_66, AppDatabase.MIGRATION_66_67, AppDatabase.MIGRATION_67_68,
-        AppDatabase.MIGRATION_68_69, AppDatabase.MIGRATION_69_70, AppDatabase.MIGRATION_70_71
+        AppDatabase.MIGRATION_68_69, AppDatabase.MIGRATION_69_70, AppDatabase.MIGRATION_70_71,
+        AppDatabase.MIGRATION_71_72
     ).filter { it.startVersion >= version }.toTypedArray()
 
     private fun crearBaseEnVersion(version: Int): SQLiteDatabase {
@@ -679,6 +680,66 @@ class AppDatabaseMigrationTest {
             assertEquals(false, fila.piezaUnica)
             kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().reemplazar(listOf(fila.copy(piezaUnica = true))) }
             assertEquals(true, kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().getAllFlow().first() }.single().piezaUnica)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_71_a_72_el_catalogo_guardado_queda_como_propio_y_admite_filas_por_tipo() {
+        crearBaseEnVersion(71).apply {
+            execSQL(
+                "INSERT INTO mant_conjunto_elemento_cache (conjuntoId, elementoId, nombre, pideDetalle, orden, repuestosJson, medidasJson, " +
+                    "destino, pasoPropio, listaRepuestosId, listaRepuestosNombre, piezaUnica) VALUES (7, 70, 'Rodamientos del motor', 1, 2, " +
+                    "'[r]', '[m]', 'MOTOR', 0, 4, 'Rodamientos de motores', 1)"
+            )
+            execSQL(
+                "INSERT INTO mant_intervenido_cache (tipo, id, nombre, disciplina, icono, variosEquipos, llevaHoras, esPar) " +
+                    "VALUES ('CONJUNTO', 7, 'Conjunto Motor-Bomba', 'ELECTROMECANICO', NULL, 0, 1, 1)"
+            )
+            execSQL(
+                "INSERT INTO mant_equipo_cache (id, estacionId, conjuntoId, nombre, llevaHoras, orden, conjuntoIds, subsistemaId, rolPar) " +
+                    "VALUES (31, 13, 7, 'Motor 1', 1, 0, '7', 5, 'MOTOR')"
+            )
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(71))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase // aquí corre la migración y la validación del esquema
+            assertEquals(VERSION_ACTUAL, sqlite.version)
+            val fila = kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().getAllFlow().first() }.single()
+            assertEquals("Rodamientos del motor", fila.nombre)
+            assertEquals(true, fila.pideDetalle)
+            assertEquals(2, fila.orden)
+            assertEquals("[r]", fila.repuestosJson)
+            assertEquals("[m]", fila.medidasJson)
+            assertEquals("MOTOR", fila.destino)
+            assertEquals(4L, fila.listaRepuestosId)
+            assertEquals("Rodamientos de motores", fila.listaRepuestosNombre)
+            assertEquals(true, fila.piezaUnica)
+            assertEquals("lo que había queda como propio del conjunto", 0L, fila.tipoEquipoId)
+            assertEquals(null, fila.tipoComponenteId)
+            // El mismo elemento en el mismo conjunto, ahora también desde un tipo de equipo: no pisa la propia.
+            kotlinx.coroutines.runBlocking {
+                db.conjuntoElementoCacheDao().insertAll(listOf(fila.copy(tipoEquipoId = 3L, tipoComponenteId = 9L, nombre = "Rodamientos (tipo)")))
+            }
+            val filas = kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().getAllFlow().first() }
+            assertEquals(setOf(0L, 3L), filas.map { it.tipoEquipoId }.toSet())
+            assertEquals(9L, filas.single { it.tipoEquipoId == 3L }.tipoComponenteId)
+
+            val conjunto = kotlinx.coroutines.runBlocking { db.itemIntervenidoCacheDao().getAllFlow().first() }.single()
+            assertEquals(true, conjunto.esPar)
+            assertEquals(null, conjunto.tipoEquipoId)
+            val equipo = kotlinx.coroutines.runBlocking { db.equipoCacheDao().getAllFlow().first() }.single()
+            assertEquals("Motor 1", equipo.nombre)
+            assertEquals(5L, equipo.subsistemaId)
+            assertEquals(null, equipo.tipoEquipoId)
+            assertEquals("", equipo.componentesQuitados)
+            assertEquals(emptySet<Long>(), equipo.toDomain().componentesQuitados)
         } finally {
             db.close()
         }

@@ -82,7 +82,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.MotivoRetrasoCacheEntity::class
     ],
-    version = 71,
+    version = 72,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1170,6 +1170,40 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_70_71 = object : Migration(70, 71) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `piezaUnica` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * El tipo de equipo como plantilla (backend V74): el mismo elemento puede venir varias veces en un conjunto, una
+         * propia y una por cada tipo de equipo. La llave de `mant_conjunto_elemento_cache` pasa a ser (conjunto,
+         * elemento, tipo); SQLite no cambia una llave, así que se recrea la tabla y lo que había queda como propio
+         * (tipoEquipoId = 0) hasta la próxima descarga. El conjunto guarda su tipo por defecto y el equipo su tipo y los
+         * componentes que no tiene.
+         */
+        val MIGRATION_71_72 = object : Migration(71, 72) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mant_conjunto_elemento_cache_new` (`conjuntoId` INTEGER NOT NULL, " +
+                        "`elementoId` INTEGER NOT NULL, `nombre` TEXT NOT NULL, `pideDetalle` INTEGER NOT NULL, " +
+                        "`orden` INTEGER NOT NULL, `repuestosJson` TEXT NOT NULL DEFAULT '', `vidaCompletoMeses` INTEGER, " +
+                        "`vidaCompletoHoras` INTEGER, `medidasJson` TEXT NOT NULL DEFAULT '', `destino` TEXT, " +
+                        "`pasoPropio` INTEGER NOT NULL DEFAULT 0, `listaRepuestosId` INTEGER, `listaRepuestosNombre` TEXT, " +
+                        "`piezaUnica` INTEGER NOT NULL DEFAULT 0, `tipoEquipoId` INTEGER NOT NULL DEFAULT 0, " +
+                        "`tipoComponenteId` INTEGER, PRIMARY KEY(`conjuntoId`, `elementoId`, `tipoEquipoId`))"
+                )
+                database.execSQL(
+                    "INSERT INTO `mant_conjunto_elemento_cache_new` (conjuntoId, elementoId, nombre, pideDetalle, orden, " +
+                        "repuestosJson, vidaCompletoMeses, vidaCompletoHoras, medidasJson, destino, pasoPropio, " +
+                        "listaRepuestosId, listaRepuestosNombre, piezaUnica, tipoEquipoId, tipoComponenteId) " +
+                        "SELECT conjuntoId, elementoId, nombre, pideDetalle, orden, repuestosJson, vidaCompletoMeses, " +
+                        "vidaCompletoHoras, medidasJson, destino, pasoPropio, listaRepuestosId, listaRepuestosNombre, " +
+                        "piezaUnica, 0, NULL FROM `mant_conjunto_elemento_cache`"
+                )
+                database.execSQL("DROP TABLE `mant_conjunto_elemento_cache`")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache_new` RENAME TO `mant_conjunto_elemento_cache`")
+                database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `tipoEquipoId` INTEGER")
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `tipoEquipoId` INTEGER")
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `componentesQuitados` TEXT NOT NULL DEFAULT ''")
             }
         }
 

@@ -75,7 +75,8 @@ object DatabaseModule {
                 AppDatabase.MIGRATION_67_68,
                 AppDatabase.MIGRATION_68_69,
                 AppDatabase.MIGRATION_69_70,
-                AppDatabase.MIGRATION_70_71
+                AppDatabase.MIGRATION_70_71,
+                AppDatabase.MIGRATION_71_72
             )
             // Base recién creada: con las disciplinas sembradas, para no mostrar "0 citas" sin red.
             .addCallback(AppDatabase.SEMBRAR_AL_CREAR)

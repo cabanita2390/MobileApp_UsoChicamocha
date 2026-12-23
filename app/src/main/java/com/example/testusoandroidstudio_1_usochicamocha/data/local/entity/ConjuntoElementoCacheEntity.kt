@@ -7,8 +7,12 @@ import androidx.room.Entity
  * Lo que tiene adentro cada conjunto de «¿Qué se intervino?» (backend V54), cacheado para registrar
  * sin señal: el conjunto es la caja y estos son su contenido. El mismo elemento puede estar en varios
  * conjuntos ("Fusibles" en el Transformador y en la Subestación).
+ *
+ * Backend V74 (Room 72): el mismo elemento puede venir varias veces en un conjunto, una propia ([tipoEquipoId] = 0)
+ * y una por cada tipo de equipo cuyos componentes lo traen; cada fila con sus repuestos, medidas y destino. Cuál vale
+ * para un equipo lo decide `PlantillaCaptura`.
  */
-@Entity(tableName = "mant_conjunto_elemento_cache", primaryKeys = ["conjuntoId", "elementoId"])
+@Entity(tableName = "mant_conjunto_elemento_cache", primaryKeys = ["conjuntoId", "elementoId", "tipoEquipoId"])
 data class ConjuntoElementoCacheEntity(
     val conjuntoId: Long,
     val elementoId: Long,
@@ -32,5 +36,9 @@ data class ConjuntoElementoCacheEntity(
     /** Nombre de esa lista («Rodamientos de bombas», Room 68); null = sin lista o caché anterior. */
     val listaRepuestosNombre: String? = null,
     /** Backend: lo compartido de un par que es una sola pieza para el motor y la bomba (Acoplamiento, Room 71). */
-    @ColumnInfo(defaultValue = "0") val piezaUnica: Boolean = false
+    @ColumnInfo(defaultValue = "0") val piezaUnica: Boolean = false,
+    /** Backend V74 (Room 72): tipo de equipo de donde viene la fila; 0 = propia del conjunto (la ven todos). */
+    @ColumnInfo(defaultValue = "0") val tipoEquipoId: Long = 0,
+    /** Backend V74: el componente del tipo (para los componentes que un equipo no tiene); null en las propias. */
+    val tipoComponenteId: Long? = null
 )

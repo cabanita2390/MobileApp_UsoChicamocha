@@ -366,16 +366,22 @@ class SubestacionRepositoryImpl @Inject constructor(
             items.map { item ->
                 val base = item.toDomain()
                 if (base.tipo != com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido.CONJUNTO) base
-                else base.copy(elementos = porConjunto[item.id].orEmpty().sortedBy { it.orden }.map {
+                else porConjunto[item.id].orEmpty().sortedBy { it.orden }.map {
                     com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto(
                         it.elementoId, it.nombre, it.pideDetalle,
                         com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.repuestosDeCache(it.repuestosJson),
                         vidaCompletoMeses = it.vidaCompletoMeses, vidaCompletoHoras = it.vidaCompletoHoras,
                         medidas = com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.medidasDeCache(it.medidasJson),
                         destino = it.destino, pasoPropio = it.pasoPropio, listaRepuestosId = it.listaRepuestosId,
-                        listaRepuestosNombre = it.listaRepuestosNombre, piezaUnica = it.piezaUnica
+                        listaRepuestosNombre = it.listaRepuestosNombre, piezaUnica = it.piezaUnica,
+                        // 0 = propia del conjunto (Room 72); las demás vienen de un tipo de equipo (backend V74).
+                        tipoEquipoId = it.tipoEquipoId.takeIf { t -> t != 0L }, tipoComponenteId = it.tipoComponenteId
                     )
-                })
+                }.let { filas ->
+                    // elementos = las propias (lo de siempre); filas = todas, para armar lo de cada equipo.
+                    base.copy(elementos = filas.filter { it.tipoEquipoId == null },
+                        filas = filas.takeIf { f -> f.any { it.tipoEquipoId != null } }.orEmpty())
+                }
             }
         }
 

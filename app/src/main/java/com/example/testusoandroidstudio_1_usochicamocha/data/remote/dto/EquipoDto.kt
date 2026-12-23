@@ -20,7 +20,11 @@ data class EquipoDto(
     @SerializedName("subsistemaId") val subsistemaId: Long? = null,
     @SerializedName("subsistemaNombre") val subsistemaNombre: String? = null,
     /** MOTOR o BOMBA en el par de su línea (backend V61), o VALVULA de la línea (V68); null si no es de una línea. */
-    @SerializedName("rolPar") val rolPar: String? = null
+    @SerializedName("rolPar") val rolPar: String? = null,
+    /** Su tipo de equipo (backend V61; desde V74 la plantilla de lo que se le pregunta); null = sin tipo. */
+    @SerializedName("tipoEquipoId") val tipoEquipoId: Long? = null,
+    /** Backend V74: ids de los componentes de su tipo que este equipo no tiene; null en backends anteriores. */
+    @SerializedName("componentesQuitados") val componentesQuitados: List<Long>? = null
 )
 
 fun EquipoDto.toEntity() = EquipoCacheEntity(
@@ -30,5 +34,7 @@ fun EquipoDto.toEntity() = EquipoCacheEntity(
     conjuntoIds = (conjuntoIds.orEmpty() + conjuntoId).distinct().joinToString(","),
     subsistemaId = subsistemaId,
     subsistemaNombre = subsistemaNombre?.trim()?.takeIf { it.isNotEmpty() },
-    rolPar = rolPar?.trim()?.uppercase()?.takeIf { it in com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo.ROLES }
+    rolPar = rolPar?.trim()?.uppercase()?.takeIf { it in com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo.ROLES },
+    tipoEquipoId = tipoEquipoId,
+    componentesQuitados = componentesQuitados.orEmpty().distinct().sorted().joinToString(",")
 )

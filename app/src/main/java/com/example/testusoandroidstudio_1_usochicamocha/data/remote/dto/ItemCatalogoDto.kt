@@ -16,7 +16,9 @@ data class ItemCatalogoDto(
     @SerializedName("variosEquipos") val variosEquipos: Boolean? = null,
     @SerializedName("llevaHoras") val llevaHoras: Boolean? = null,
     /** Solo conjuntos (backend V61): se marca por línea y el servidor reparte al motor y a la bomba. */
-    @SerializedName("esPar") val esPar: Boolean? = null
+    @SerializedName("esPar") val esPar: Boolean? = null,
+    /** Solo conjuntos (backend V74): tipo de los equipos que nacen con la primera visita; null = ninguno. */
+    @SerializedName("tipoEquipoId") val tipoEquipoId: Long? = null
 )
 
 /** Espejo de ElementoDeConjuntoResponse: un elemento dentro de un conjunto. */
@@ -42,7 +44,14 @@ data class ElementoDeConjuntoDto(
      * Lo compartido de un par (destino AMBOS o null) que es UNA pieza física del motor y la bomba («Acoplamiento»):
      * su repuesto no pregunta «¿En cuál?». null en backends anteriores = false.
      */
-    @SerializedName("piezaUnica") val piezaUnica: Boolean? = null
+    @SerializedName("piezaUnica") val piezaUnica: Boolean? = null,
+    /**
+     * Backend V74 (con `conTipos=true`): la fila viene de un componente de ese tipo de equipo y solo vale para los
+     * equipos de ese tipo; null = propia del conjunto (la ven todos).
+     */
+    @SerializedName("tipoEquipoId") val tipoEquipoId: Long? = null,
+    /** Backend V74: el componente del tipo (un equipo puede no tenerlo, ver EquipoDto.componentesQuitados). */
+    @SerializedName("tipoComponenteId") val tipoComponenteId: Long? = null
 )
 
 /** Espejo de MedidaResponse: una medida de un elemento (NUMERO, SI_NO u OPCION). */
@@ -128,7 +137,9 @@ fun ItemCatalogoDto.elementosCache() = elementos.orEmpty().mapIndexed { i, e ->
         pasoPropio = e.pasoPropio == true,
         listaRepuestosId = e.listaRepuestosId,
         listaRepuestosNombre = e.listaRepuestosNombre?.trim()?.takeIf { e.listaRepuestosId != null && it.isNotEmpty() },
-        piezaUnica = e.piezaUnica == true
+        piezaUnica = e.piezaUnica == true,
+        tipoEquipoId = e.tipoEquipoId ?: 0L,
+        tipoComponenteId = e.tipoComponenteId.takeIf { e.tipoEquipoId != null }
     )
 }
 
@@ -154,5 +165,6 @@ fun repuestosDeCache(json: String): List<com.example.testusoandroidstudio_1_usoc
 
 fun ItemCatalogoDto.toEntity(tipo: String) = ItemIntervenidoCacheEntity(
     tipo = tipo, id = id, nombre = nombre, disciplina = disciplina, icono = icono,
-    variosEquipos = variosEquipos == true, llevaHoras = llevaHoras == true, esPar = esPar == true
+    variosEquipos = variosEquipos == true, llevaHoras = llevaHoras == true, esPar = esPar == true,
+    tipoEquipoId = tipoEquipoId
 )

@@ -437,8 +437,18 @@ data class CapturaUiState(
         }
 
     /**
+     * La plantilla del equipo de un conjunto donde no se pregunta cuál (backend V74): la del equipo cargado en el
+     * teléfono; si la estación todavía no lo tiene (nace con la primera visita, o nació y aún no llegó), el tipo por
+     * defecto del conjunto, con el que lo crea el servidor.
+     */
+    private fun plantillaDelConjunto(conjunto: ItemIntervenido, equipoId: Long?): Plantilla =
+        equipoId?.let { id -> equipos.firstOrNull { it.id == id } }?.plantilla() ?: conjunto.plantillaPorDefecto()
+
+    /**
      * Grupos de «¿Qué elementos revisaste?»: uno por cada equipo elegido en los conjuntos con varios, y
      * uno por conjunto en los demás. Lo que se marca va con la llave del grupo (conjunto + equipo).
+     * Cada grupo lleva el conjunto con lo que se le pregunta a su equipo o a su línea (tipo de equipo como plantilla,
+     * backend V74; ver [paraPlantillas]): de ahí leen los estados, repuestos, medidas, paso propio y lo que falta.
      */
     val gruposElementos: List<GrupoElementos>
         get() = conjuntosMarcados.flatMap { c ->
@@ -449,23 +459,28 @@ data class CapturaUiState(
                 lineasEnVisita(c).filter { !it.preguntaParte || parteDe(c.id, it) != null }.map { l ->
                     val parte = parteDe(c.id, l)
                     val solo = l.nombreSolo(parte)?.let { " · $it" }.orEmpty()
-                    GrupoElementos(c, null, "${c.nombre} · ${l.nombre}$solo", elegido = lineas.size > 1, subsistemaId = l.subsistemaId, parte = parte,
+                    // Lo del motor y lo de la bomba de la línea. La línea nueva: el servidor crea el motor y la bomba sin
+                    // tipo (CatalogoEquipos.crearParPorPrimeraVisita), así que solo lo propio del conjunto.
+                    GrupoElementos(c.paraPlantillas(l.plantillas()), null, "${c.nombre} · ${l.nombre}$solo", elegido = lineas.size > 1, subsistemaId = l.subsistemaId, parte = parte,
                         tituloLinea = "${c.nombre} · ${l.nombre}", lineaNueva = l.nueva)
                 }
             } else if (preguntaCual(c)) {
                 val elegidos = equiposElegidos[c.id].orEmpty()
                 val pregunta = preguntaEquipoDe(c)
                 val opciones = pregunta?.opciones.orEmpty()
-                opciones.filter { it.id in elegidos }.map { GrupoElementos(c, it.id, it.nombre, elegido = true) } +
-                    // «Otro: no está en la lista»: lo marcado queda sin equipo (el servidor crea uno, como antes).
-                    if (EQUIPO_OTRO in elegidos && pregunta?.conOtro == true) listOf(GrupoElementos(c, null, "${c.nombre} · otro equipo", elegido = true))
+                opciones.filter { it.id in elegidos }.map { GrupoElementos(c.paraPlantillas(listOf(it.plantilla())), it.id, it.nombre, elegido = true) } +
+                    // «Otro: no está en la lista»: lo marcado queda sin equipo (el servidor crea uno, como antes, con el
+                    // tipo por defecto del conjunto).
+                    if (EQUIPO_OTRO in elegidos && pregunta?.conOtro == true)
+                        listOf(GrupoElementos(c.paraPlantillas(listOf(c.plantillaPorDefecto())), null, "${c.nombre} · otro equipo", elegido = true))
                     // Al editar una visita de antes de la hoja de vida: lo marcado sin equipo se ve aparte.
                     else listOfNotNull(
                         GrupoElementos(c, null, "${c.nombre} · sin decir cuál")
                             .takeIf { (elementosMarcados + calificadosVisita).any { m -> m.conjuntoId == c.id && m.equipoId == null } }
                     )
             } else {
-                listOf(GrupoElementos(c, equipoDelConjunto(c), c.nombre))
+                val equipoId = equipoDelConjunto(c)
+                listOf(GrupoElementos(c.paraPlantillas(listOf(plantillaDelConjunto(c, equipoId))), equipoId, c.nombre))
             }
         }
 
@@ -558,10 +573,14 @@ data class CapturaUiState(
             } + calificadas
         }
 
-    /** El elemento marcado como está en el catálogo del teléfono (con sus medidas); null si ya no está. */
+    /**
+     * El elemento marcado como está en el catálogo del teléfono (con sus medidas); null si ya no está. Es la fila que
+     * vale para el equipo o la línea de su grupo (backend V74: la del tipo de equipo si la tiene).
+     */
     fun elementoDe(marca: MarcaElemento): com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto? =
-        itemsIntervenidos.firstOrNull { it.tipo == ItemIntervenido.CONJUNTO && it.id == marca.conjuntoId }
-            ?.elementos?.firstOrNull { it.id == marca.elementoId }
+        gruposElementos.firstOrNull { it.llave == marca.llaveGrupo }?.conjunto?.elementos?.firstOrNull { it.id == marca.elementoId }
+            ?: itemsIntervenidos.firstOrNull { it.tipo == ItemIntervenido.CONJUNTO && it.id == marca.conjuntoId }
+                ?.filaPara(marca.elementoId, marca.equipoId?.let { id -> equiposTodos.firstOrNull { it.id == id } }?.plantilla())
 
     /** Las medidas que pide un elemento marcado (D13), en su orden. */
     fun medidasDe(marca: MarcaElemento): List<MedidaCatalogo> = elementoDe(marca)?.medidas.orEmpty()
@@ -809,8 +828,8 @@ data class CapturaUiState(
     val marcadosOcultos: Int
         get() {
             if (busquedaElemento.isBlank()) return 0
-            val visibles = conjuntosMarcados.associate { c -> c.id to elementosVisibles(c, busquedaElemento).map { it.id }.toSet() }
-            return marcasValidas.count { elementoDe(it)?.pasoPropio != true && it.elementoId !in visibles[it.conjuntoId].orEmpty() }
+            val visibles = gruposElementos.associate { g -> g.llave to elementosVisibles(g.conjunto, busquedaElemento).map { it.id }.toSet() }
+            return marcasValidas.count { elementoDe(it)?.pasoPropio != true && it.elementoId !in visibles[it.llaveGrupo].orEmpty() }
         }
 
     /** Los repuestos que se envían (con «Sí» en la pregunta); cada uno en su parte, equipo y cantidad. */
@@ -1383,7 +1402,7 @@ class CapturaViewModel @Inject constructor(
                     // trabajó y la otra no, cuenta como marcado.
                     val intervenidas = conMarca.filter { it.second.intervenido }.map { it.first }.toSet()
                     val soloCalificadas = marcas.filter { it !in intervenidas }.toSet()
-                    val dePasoPropio = conjuntosCatalogo.flatMap { c -> c.elementos.filter { it.pasoPropio }.map { c.id to it.id } }.toSet()
+                    val dePasoPropio = conjuntosCatalogo.flatMap { c -> c.todasLasFilas.filter { it.pasoPropio }.map { c.id to it.id } }.toSet()
                     _uiState.update {
                         it.copy(
                             cargandoEdicion = false,

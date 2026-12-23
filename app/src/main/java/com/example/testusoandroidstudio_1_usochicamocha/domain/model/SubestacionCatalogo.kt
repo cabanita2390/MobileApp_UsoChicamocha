@@ -36,8 +36,19 @@ data class ItemIntervenido(
      * Solo conjuntos (backend V61): par motor-bomba. Se elige la línea y el servidor reparte cada elemento al
      * motor, a la bomba o a los dos según su [ElementoDeConjunto.destino].
      */
-    val esPar: Boolean = false
+    val esPar: Boolean = false,
+    /** Solo conjuntos (backend V74): tipo de los equipos que nacen con la primera visita en él; null = ninguno. */
+    val tipoEquipoId: Long? = null,
+    /**
+     * Solo conjuntos (backend V74): todas sus filas, las propias y las que vienen de los tipos de equipo (el mismo
+     * elemento puede venir varias veces), en el orden del servidor. Vacío = solo [elementos] (sin tipos o caché vieja).
+     * [elementos] son las propias; lo que se le pregunta a un equipo lo arma `PlantillaCaptura` con estas filas.
+     */
+    val filas: List<ElementoDeConjunto> = emptyList()
 ) {
+    /** Todas las filas del conjunto: [filas], o [elementos] si no llegaron filas de tipos. */
+    val todasLasFilas: List<ElementoDeConjunto> get() = filas.ifEmpty { elementos }
+
     companion object {
         const val CONJUNTO = "CONJUNTO"
         const val ELEMENTO = "ELEMENTO"
@@ -70,7 +81,11 @@ data class ElementoDeConjunto(
      * Lo compartido de un par que es una sola pieza del motor y la bomba («Acoplamiento»): su repuesto va a la parte
      * elegida en «¿En qué trabajaste?» (con «Los dos», el motor) y no se pregunta «¿En cuál?».
      */
-    val piezaUnica: Boolean = false
+    val piezaUnica: Boolean = false,
+    /** Backend V74: tipo de equipo de donde viene esta fila (solo la ven sus equipos); null = propia del conjunto. */
+    val tipoEquipoId: Long? = null,
+    /** Backend V74: el componente del tipo; un equipo que no lo tiene no ve la fila. null en las propias. */
+    val tipoComponenteId: Long? = null
 ) {
     companion object {
         const val MOTOR = "MOTOR"
@@ -153,7 +168,11 @@ data class EquipoCatalogo(
      * Su lugar en la línea: «MOTOR» o «BOMBA» (el par, backend V61) o «VALVULA» (backend V68: está en la línea pero
      * no hace parte del par); null si no es de una línea.
      */
-    val rolPar: String? = null
+    val rolPar: String? = null,
+    /** Su tipo de equipo (backend V74: la plantilla de lo que se le pregunta); null = sin tipo. */
+    val tipoEquipoId: Long? = null,
+    /** Backend V74: componentes de su tipo que este equipo no tiene (no se le preguntan). */
+    val componentesQuitados: Set<Long> = emptySet()
 ) {
     /** Aparece en ese conjunto (con caché vieja, sin [conjuntoIds], solo en el de origen). */
     fun estaEn(conjunto: Long): Boolean = if (conjuntoIds.isEmpty()) conjuntoId == conjunto else conjunto in conjuntoIds

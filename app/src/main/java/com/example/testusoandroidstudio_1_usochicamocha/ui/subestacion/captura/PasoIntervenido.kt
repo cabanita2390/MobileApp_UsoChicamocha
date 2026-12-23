@@ -137,7 +137,8 @@ internal fun PasoIntervenido(uiState: CapturaUiState, viewModel: CapturaViewMode
     val marcados = uiState.conjuntosMarcados
     val nConjuntos = uiState.conjuntosSeleccionados.size + if (uiState.conjuntoOtroActivo && uiState.conjuntoOtro.isNotBlank()) 1 else 0
     val nElementos = uiState.nElementosMarcados
-    val totalElementos = marcados.sumOf { c -> c.elementos.count { !it.pasoPropio } }
+    // Lo que se le pregunta a cada equipo o línea elegida (tipo de equipo como plantilla, backend V74).
+    val totalElementos = uiState.gruposElementos.sumOf { g -> g.elementos.count { !it.pasoPropio } }
 
     LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {

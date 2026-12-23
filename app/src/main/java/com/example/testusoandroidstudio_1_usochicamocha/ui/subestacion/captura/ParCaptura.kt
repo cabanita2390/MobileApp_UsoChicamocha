@@ -191,7 +191,7 @@ internal fun partesDeLasFilas(
     filas.mapNotNull { f ->
         val linea = marcaDeVisita(f.conjuntoId, f.elementoId, f.equipoId, conjuntos, equipos).subsistemaId ?: return@mapNotNull null
         val rol = equipos.first { it.id == f.equipoId }.rolPar ?: return@mapNotNull null
-        val e = conjuntoConId(conjuntos, f.conjuntoId)?.elementos?.firstOrNull { it.id == f.elementoId }
+        val e = conjuntoConId(conjuntos, f.conjuntoId)?.filaPara(f.elementoId, equipos.firstOrNull { it.id == f.equipoId }?.plantilla())
         val compartido = e != null && (e.destino == null || e.destino == ElementoDeConjunto.AMBOS)
         (f.conjuntoId to linea) to
             ((if (compartido && e?.pasoPropio == true && f.intervenido) ElementoDeConjunto.AMBOS else rol) to (f.intervenido || compartido))
@@ -227,14 +227,17 @@ internal fun conParteDeLinea(s: CapturaUiState, conjuntoId: Long, lineaId: Long,
     val n = s.copy(partesLinea = s.partesLinea + ((conjuntoId to lineaId) to parte))
     val conjunto = conjuntoConId(n.itemsIntervenidos, conjuntoId) ?: return n
     val subsistemaId = subsistemaDeLinea(lineaId)
-    val grupo = GrupoElementos(conjunto, null, "", subsistemaId = subsistemaId, parte = parte)
-    val equipos = n.lineasDe(conjunto).firstOrNull { it.id == lineaId }?.equiposDe(parte).orEmpty().map { it.id }
+    val linea = n.lineasDe(conjunto).firstOrNull { it.id == lineaId }
+    // Lo que se le pregunta a la línea (backend V74: lo propio más lo del tipo del motor y de la bomba).
+    val deLaPlantilla = conjunto.paraPlantillas(linea?.plantillas().orEmpty())
+    val grupo = GrupoElementos(deLaPlantilla, null, "", subsistemaId = subsistemaId, parte = parte)
+    val equipos = linea?.equiposDe(parte).orEmpty().map { it.id }
     val deLaLinea = { m: MarcaElemento -> m.conjuntoId == conjuntoId && m.subsistemaId == subsistemaId }
     val sobra = { m: MarcaElemento -> deLaLinea(m) && !grupo.admite(m.elementoId) }
     val sobraRepuesto = { m: MarcaElemento -> sobra(m) || (deLaLinea(m) && m.equipoId != null && m.equipoId !in equipos) }
     // Lo del otro equipo ya no se califica: sin estado ni problema.
     val delOtroEquipo = { m: MarcaElemento ->
-        deLaLinea(m) && conjunto.elementos.firstOrNull { it.id == m.elementoId }?.let { !seCalificaEnLaParte(it, parte) } == true
+        deLaLinea(m) && deLaPlantilla.elementos.firstOrNull { it.id == m.elementoId }?.let { !seCalificaEnLaParte(it, parte) } == true
     }
     // Lo compartido que deja de estar marcado solo sigue siendo un problema si quedó en Malo.
     val sinProblema = { m: MarcaElemento -> delOtroEquipo(m) || (sobra(m) && n.estados[m] != ESTADO_MALO) }
@@ -297,7 +300,7 @@ internal fun marcasDelProblema(
     val conjuntoId = p.conjuntoId ?: return@mapNotNull null
     val elementoId = p.elementoId ?: return@mapNotNull null
     val conjunto = conjuntoConId(conjuntos, conjuntoId) ?: return@mapNotNull null
-    if (conjunto.elementos.none { it.id == elementoId }) return@mapNotNull null
+    if (!conjunto.tieneElemento(elementoId)) return@mapNotNull null
     marcaDeVisita(conjuntoId, elementoId, p.equipoId, conjuntos, equipos)
 }.distinct()
 
@@ -318,9 +321,9 @@ internal fun repuestosCompartidosAlMotor(s: CapturaUiState): CapturaUiState {
         val linea = m.subsistemaId ?: return@forEach
         val equipo = m.equipoId ?: return@forEach
         val conjunto = conjuntoConId(s.itemsIntervenidos, m.conjuntoId) ?: return@forEach
-        val elemento = conjunto.elementos.firstOrNull { it.id == m.elementoId }
-        val compartido = elemento != null && (elemento.destino == null || elemento.destino == ElementoDeConjunto.AMBOS)
         val par = s.lineasDe(conjunto).firstOrNull { it.id == linea }
+        val elemento = conjunto.paraPlantillas(par?.plantillas().orEmpty()).elementos.firstOrNull { it.id == m.elementoId }
+        val compartido = elemento != null && (elemento.destino == null || elemento.destino == ElementoDeConjunto.AMBOS)
         if (elemento?.piezaUnica == true) return@forEach
         if (!compartido || par == null || !par.completa || par.motor == null || equipo == par.motor.id) return@forEach
         if (s.partesLinea[m.conjuntoId to linea] != ElementoDeConjunto.AMBOS) return@forEach
