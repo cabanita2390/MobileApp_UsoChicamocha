@@ -228,7 +228,7 @@ internal fun conParteDeLinea(s: CapturaUiState, conjuntoId: Long, lineaId: Long,
     val conjunto = conjuntoConId(n.itemsIntervenidos, conjuntoId) ?: return n
     val subsistemaId = subsistemaDeLinea(lineaId)
     val linea = n.lineasDe(conjunto).firstOrNull { it.id == lineaId }
-    // Lo que se le pregunta a la línea (backend V74: lo propio más lo del tipo del motor y de la bomba).
+    // Lo que se le pregunta a la línea (backend V74: lo del tipo del motor y de la bomba, y lo que es de la línea).
     val deLaPlantilla = conjunto.paraPlantillas(linea?.plantillas(conjunto).orEmpty())
     val grupo = GrupoElementos(deLaPlantilla, null, "", subsistemaId = subsistemaId, parte = parte)
     val equipos = linea?.equiposDe(parte).orEmpty().map { it.id }

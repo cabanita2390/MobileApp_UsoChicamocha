@@ -95,14 +95,17 @@ internal fun preguntaEquipo(
 }
 
 /**
- * La pista de un equipo de otra especialidad: «de Electromecánico» (los nombres de las disciplinas de sus
- * conjuntos, como los sirve el backend); null si no se sabe.
+ * La pista de un equipo que está en otra especialidad: «ya está en Electromecánico» (los nombres de las disciplinas de
+ * sus conjuntos, como los sirve el backend); null si no se sabe. Un equipo con tipo se ofrece solo si su tipo es de
+ * este conjunto: es el mismo motor visto desde aquí, y no lleva pista (con «de Electromecánico» parecía que se
+ * mezclaban las especialidades, 2026-12-24).
  */
 internal fun pistaEspecialidad(equipo: EquipoCatalogo, conjuntos: List<ItemIntervenido>, disciplinas: List<Disciplina>): String? {
+    if (equipo.tipoEquipoId != null) return null
     val disciplinaDe = conjuntos.filter { it.tipo == ItemIntervenido.CONJUNTO }.associate { it.id to it.disciplina }
     val nombres = equipo.conjuntosDelEquipo().mapNotNull { disciplinaDe[it] }.distinct()
         .map { codigo -> disciplinas.de(codigo)?.nombre ?: codigo.lowercase().replaceFirstChar { it.uppercase() } }
-    return nombres.takeIf { it.isNotEmpty() }?.joinToString(" y ", prefix = "de ")
+    return nombres.takeIf { it.isNotEmpty() }?.joinToString(" y ", prefix = "ya está en ")
 }
 
 /** El título de «¿Cuál …?»: uno por estación, con el nombre del conjunto («¿Cuál Motores?»). */

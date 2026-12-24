@@ -387,7 +387,7 @@ data class CapturaUiState(
      */
     fun preguntaCual(conjunto: ItemIntervenido): Boolean = preguntaEquipoDe(conjunto) != null
 
-    /** La pista de un equipo de otra especialidad en «¿Cuál …?»: «de Electromecánico». */
+    /** La pista de un equipo de otra especialidad en «¿Cuál …?»: «ya está en Electromecánico». */
     fun pistaDe(equipo: EquipoCatalogo): String? = pistaEspecialidad(equipo, itemsIntervenidos, disciplinas)
 
     /**

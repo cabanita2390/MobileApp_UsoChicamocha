@@ -83,7 +83,9 @@ class EquiposCandidatosTest {
 
     @Test
     fun `la pista dice la especialidad del equipo`() {
-        assertEquals("de Electromecánico", pistaEspecialidad(motorA1, conjuntos, disciplinas))
+        assertEquals("ya está en Electromecánico", pistaEspecialidad(motorA1, conjuntos, disciplinas))
+        // Con tipo solo se ofrece donde su tipo aplica: es el mismo motor, sin pista.
+        assertNull(pistaEspecialidad(motorA1.copy(tipoEquipoId = 7L), conjuntos, disciplinas))
         assertNull(pistaEspecialidad(deConjuntoDesconocido, conjuntos, disciplinas))
     }
     @Test
