@@ -27,6 +27,8 @@ class EquiposCandidatosTest {
     private val otraEstacion = motorA1.copy(id = 4L, estacionId = 99L)
     private val deConjuntoDesconocido = EquipoCatalogo(5L, 10L, 777L, "Tablero X", conjuntoIds = listOf(777L))
 
+    private val todos get() = listOf(motores, parEM)
+
     @Test
     fun `candidatos son los de la misma estacion que no estan en ningun conjunto de la disciplina`() {
         val todos = listOf(motorA1, motorElectrico, compartido, otraEstacion, deConjuntoDesconocido)
@@ -96,16 +98,33 @@ class EquiposCandidatosTest {
         val candidatos = listOf(motorConTipo, valvula, sinTipo)
         // «Motores» ya tiene filas del tipo 3 (sus motores lo usan): sale el motor; la válvula (tipo 5) no.
         val conFilas = motores.copy(filas = listOf(ElementoDeConjunto(1L, "Rodamientos", tipoEquipoId = 3L), ElementoDeConjunto(2L, "Bornera")))
-        assertEquals(listOf(motorConTipo, sinTipo), candidatosParaConjunto(candidatos, conFilas))
+        assertEquals(listOf(motorConTipo, sinTipo), candidatosParaConjunto(candidatos, conFilas, todos))
         // Un conjunto nuevo, sin filas de tipos: solo los que no tienen tipo (como antes).
-        assertEquals(listOf(sinTipo), candidatosParaConjunto(candidatos, motores))
+        assertEquals(listOf(sinTipo), candidatosParaConjunto(candidatos, motores, todos))
         // El tipo por defecto del conjunto también cuenta.
-        assertEquals(listOf(valvula, sinTipo), candidatosParaConjunto(candidatos, motores.copy(tipoEquipoId = 5L)))
+        assertEquals(listOf(valvula, sinTipo), candidatosParaConjunto(candidatos, motores.copy(tipoEquipoId = 5L), todos))
+    }
+
+    /** Holanda, 2026-12-24: en «Válvulas» salían el Transformador y los gabinetes de Eléctrico, que no tienen tipo. */
+    @Test
+    fun `un candidato sin tipo solo sale si es de la misma clase que el conjunto`() {
+        val transformadores = motores.copy(id = 70L, nombre = "Transformador", icono = "TRANSFORMADOR")
+        val valvulas = motores.copy(id = 71L, nombre = "Válvulas", disciplina = "ELECTROMECANICO", icono = "VALVULA")
+        val otros = listOf(transformadores, valvulas, motores)
+        val transformador = EquipoCatalogo(11L, 10L, 70L, "Transformador", conjuntoIds = listOf(70L))
+        val motorViejo = EquipoCatalogo(12L, 10L, motores.id, "Motor eléctrico 1", conjuntoIds = listOf(motores.id))
+        val porPapel = EquipoCatalogo(13L, 10L, parEM.id, "WEG 200", conjuntoIds = listOf(parEM.id), rolPar = EquipoCatalogo.ROL_MOTOR)
+        val candidatos = listOf(transformador, motorViejo, porPapel)
+        assertEquals(emptyList<EquipoCatalogo>(), candidatosParaConjunto(candidatos, valvulas, otros))
+        assertEquals(listOf(motorViejo, porPapel), candidatosParaConjunto(candidatos, motores, otros))
+        // Mismo ícono en otra especialidad: puede ser la misma máquina.
+        val transformadorEM = transformadores.copy(id = 72L, nombre = "Trafo", disciplina = "ELECTROMECANICO")
+        assertEquals(listOf(transformador), candidatosParaConjunto(candidatos, transformadorEM, otros + transformadorEM))
     }
 
     @Test
     fun `un conjunto nuevo sin candidatos que apliquen no pregunta cual`() {
         val valvula = EquipoCatalogo(9L, 10L, parEM.id, "Válvula mariposa", conjuntoIds = listOf(parEM.id), tipoEquipoId = 5L)
-        assertNull(preguntaEquipo(motores, emptyList(), candidatosParaConjunto(listOf(valvula), motores)))
+        assertNull(preguntaEquipo(motores, emptyList(), candidatosParaConjunto(listOf(valvula), motores, todos)))
     }
 }

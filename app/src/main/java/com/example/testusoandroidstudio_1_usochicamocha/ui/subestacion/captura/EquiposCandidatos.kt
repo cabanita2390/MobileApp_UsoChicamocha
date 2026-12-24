@@ -60,13 +60,37 @@ internal fun candidatosDeOtraEspecialidad(
  * De los candidatos de otra especialidad, los que pueden ser un equipo de [conjunto] (decisión 2026-12-23: en un
  * conjunto nuevo «¿Cuál?» ofrecía válvulas y sensores que no tenían nada que ver). Un equipo con tipo solo se ofrece
  * si su tipo aplica al conjunto: es el tipo por defecto del conjunto, o el conjunto ya tiene filas de ese tipo (el
- * tipo tiene componentes de esta disciplina y hay equipos suyos en el conjunto). Un equipo sin tipo se sigue
- * ofreciendo, como antes: no hay con qué saber si es el mismo.
+ * tipo tiene componentes de esta disciplina y hay equipos suyos en el conjunto). Un equipo sin tipo, si es de la misma
+ * clase de máquina ([esDeLaMismaClase]). [conjuntos]: los de todas las disciplinas. La misma regla que el servidor
+ * (CatalogoEquipos.suTipoAplica).
  */
-internal fun candidatosParaConjunto(candidatos: List<EquipoCatalogo>, conjunto: ItemIntervenido): List<EquipoCatalogo> {
+internal fun candidatosParaConjunto(
+    candidatos: List<EquipoCatalogo>,
+    conjunto: ItemIntervenido,
+    conjuntos: List<ItemIntervenido>
+): List<EquipoCatalogo> {
     val tiposDelConjunto = (conjunto.todasLasFilas.mapNotNull { it.tipoEquipoId } + listOfNotNull(conjunto.tipoEquipoId)).toSet()
-    return candidatos.filter { it.tipoEquipoId == null || it.tipoEquipoId in tiposDelConjunto }
+    return candidatos.filter { e ->
+        if (e.tipoEquipoId != null) e.tipoEquipoId in tiposDelConjunto else esDeLaMismaClase(e, conjunto, conjuntos)
+    }
 }
+
+/**
+ * Un equipo sin tipo cabe en el conjunto si es un motor y el conjunto es de motores, o si alguno de sus conjuntos tiene
+ * el mismo ícono. Antes se ofrecía cualquiera (2026-12-24): en «Válvulas» salían el Transformador y los gabinetes.
+ */
+private fun esDeLaMismaClase(equipo: EquipoCatalogo, conjunto: ItemIntervenido, conjuntos: List<ItemIntervenido>): Boolean {
+    val esMotor = equipo.rolPar == EquipoCatalogo.ROL_MOTOR || nombraMotor(equipo.nombre)
+    if (esMotor && (conjunto.icono == "MOTOR" || nombraMotor(conjunto.nombre))) return true
+    val suyos = equipo.conjuntosDelEquipo()
+    return conjunto.icono != null &&
+        conjuntos.any { it.tipo == ItemIntervenido.CONJUNTO && it.id in suyos && it.icono == conjunto.icono }
+}
+
+private val NOMBRE_MOTOR = Regex("motor(es)?(\\W.*)?")
+
+/** «Motor», «Motores», «Motor eléctrico 1»: la primera palabra. */
+private fun nombraMotor(nombre: String): Boolean = NOMBRE_MOTOR.matches(nombre.trim().lowercase())
 
 /**
  * Qué se pregunta en «¿Cuál …?»; null = no se pregunta.
