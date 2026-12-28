@@ -1,7 +1,15 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.CitaProgramada
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionColors
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionTono
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionTonos
 import java.time.LocalDate
@@ -112,6 +120,32 @@ fun semanaDeCita(cita: CitaProgramada): String? {
     val desde = (semana - 1) * 7 + 1
     val hasta = if (semana == 4) YearMonth.of(cita.anio, mes).lengthOfMonth() else desde + 6
     return "Semana $semana ($desde al $hasta)"
+}
+
+/** Las citas de un mes que van en la misma semana; [titulo] null = no hay que mostrarlo. */
+data class SemanaGrupo(val semana: Int?, val titulo: String?, val citas: List<CitaUi>)
+
+/**
+ * Las citas de un mes por semana, de la última a la primera (igual que los meses), y al final las que no tienen semana.
+ * Si ninguna la tiene es un solo grupo sin título.
+ */
+fun porSemana(citas: List<CitaUi>): List<SemanaGrupo> {
+    val grupos = citas.groupBy { c -> c.cita.semana?.takeIf { semanaDeCita(c.cita) != null } }
+    return grupos.entries.sortedByDescending { it.key ?: 0 }.map { (semana, delGrupo) ->
+        SemanaGrupo(semana, (semanaDeCita(delGrupo.first().cita) ?: "Sin semana").takeIf { grupos.keys != setOf(null) }, delGrupo)
+    }
+}
+
+/** Subtítulo de una semana dentro del mes. */
+@Composable
+fun TituloSemana(titulo: String) {
+    Text(
+        titulo,
+        color = SubestacionColors.Purple,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 12.5.sp,
+        modifier = Modifier.padding(top = 6.dp)
+    )
 }
 
 // Etiquetas en español de los códigos que expone el backend — compartidas entre

@@ -31,6 +31,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStatusTopBar
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.CitaUi
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.EstadoCita
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.TituloSemana
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.resumenCuandoSePueda
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.textoEjecutada
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.tituloCuandoSePueda
@@ -236,8 +237,10 @@ fun CronogramaScreen(
                             }
                         }
                     }
-                    if (seccion == "mes" || uiState.sinMesAbierto) gruposSeccion.forEach { grupo ->
-                        item(key = "header_${seccion}_${grupo.estacionId}") {
+                    if (seccion == "mes" || uiState.sinMesAbierto) estacionesPorSemana(gruposSeccion).forEach { semana ->
+                    semana.titulo?.let { titulo -> item(key = "semana_${semana.semana}") { TituloSemana(titulo) } }
+                    semana.estaciones.forEach { grupo ->
+                        item(key = "header_${seccion}_${semana.semana}_${grupo.estacionId}") {
                             Row(
                                 Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -306,6 +309,7 @@ fun CronogramaScreen(
                                 }
                             }
                         }
+                    }
                     }
                     }
                     item {

@@ -9,6 +9,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestaci
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.subestacion.ObtenerEstacionesCacheUseCase
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.CitaUi
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.estadoDeCita
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.porSemana
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,18 @@ data class EstacionGrupo(
     val estacionFrecuencia: String?,
     val citas: List<CitaUi>
 )
+
+/** Una semana del mes con sus estaciones; una estación con citas en dos semanas sale en las dos. */
+data class SemanaEstaciones(val semana: Int?, val titulo: String?, val estaciones: List<EstacionGrupo>)
+
+/** El mes por semanas, de la última a la primera (ver [porSemana]); en cada una, las estaciones en su orden. */
+fun estacionesPorSemana(grupos: List<EstacionGrupo>): List<SemanaEstaciones> =
+    porSemana(grupos.flatMap { it.citas }).map { s ->
+        val delaSemana = s.citas.toSet()
+        SemanaEstaciones(s.semana, s.titulo, grupos.mapNotNull { g ->
+            g.citas.filter { it in delaSemana }.takeIf { it.isNotEmpty() }?.let { g.copy(citas = it) }
+        })
+    }
 
 data class CronogramaUiState(
     val anio: Int = LocalDate.now().year,

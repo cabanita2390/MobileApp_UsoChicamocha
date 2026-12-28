@@ -26,6 +26,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStatusTopBar
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.CitaUi
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.EstadoCita
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.TituloSemana
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.porSemana
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_EN_COLA
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_NO_ENVIADA
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.etiquetaDeEstado
@@ -172,39 +174,44 @@ fun PendientesScreen(
                                 )
                             }
                         }
-                        items(grupo.citas, key = { "cita_${it.cita.programacionId}" }) { citaUi ->
-                            val capturaHabilitada = disciplinas.capturaMovil(citaUi.cita.disciplina)
-                            PendienteRow(citaUi, capturaHabilitada) {
-                                when (citaUi.estado) {
-                                    EstadoCita.PENDIENTE, EstadoCita.VENCIDA, EstadoCita.CUANDO_SE_PUEDA -> if (!capturaHabilitada) {
-                                        scope.launch { snackbarHostState.showSnackbar(mensajeCapturaEnDesarrollo(citaUi.cita.disciplina)) }
-                                    } else onNavigateToCaptura(
-                                        citaUi.cita.programacionId,
-                                        citaUi.cita.estacionId,
-                                        citaUi.cita.actividadId,
-                                        citaUi.cita.actividadNombre.startsWith("Inspecci", ignoreCase = true),
-                                        citaUi.estado == EstadoCita.VENCIDA,
-                                        citaUi.cita.mes ?: -1
-                                    )
-                                    // Una ejecución no programada ya trae su propio ejecucionId (no
-                                    // tiene programacionId real: ver CitaProgramada/EjecucionNoProgramadaCacheEntity),
-                                    // así que puede navegar directo a Detalle sin el paso de
-                                    // "resolver por programación" que sí necesitan las citas del cronograma.
-                                    EstadoCita.EJECUTADA -> {
-                                        val ejecucionId = citaUi.cita.ejecucionId
-                                        if (citaUi.cita.enCola) {
-                                            scope.launch { snackbarHostState.showSnackbar(MENSAJE_EN_COLA) }
-                                        } else if (ejecucionId != null) {
-                                            onNavigateToDetalle(ejecucionId)
-                                        } else {
-                                            viewModel.resolverDetalle(
-                                                citaUi.cita.programacionId,
-                                                onResuelto = { id -> onNavigateToDetalle(id) },
-                                                onError = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
-                                            )
+                        porSemana(grupo.citas).forEach { semana ->
+                            semana.titulo?.let { titulo ->
+                                item(key = "semana_${grupo.anio}_${grupo.mes}_${semana.semana}") { TituloSemana(titulo) }
+                            }
+                            items(semana.citas, key = { "cita_${it.cita.programacionId}" }) { citaUi ->
+                                val capturaHabilitada = disciplinas.capturaMovil(citaUi.cita.disciplina)
+                                PendienteRow(citaUi, capturaHabilitada) {
+                                    when (citaUi.estado) {
+                                        EstadoCita.PENDIENTE, EstadoCita.VENCIDA, EstadoCita.CUANDO_SE_PUEDA -> if (!capturaHabilitada) {
+                                            scope.launch { snackbarHostState.showSnackbar(mensajeCapturaEnDesarrollo(citaUi.cita.disciplina)) }
+                                        } else onNavigateToCaptura(
+                                            citaUi.cita.programacionId,
+                                            citaUi.cita.estacionId,
+                                            citaUi.cita.actividadId,
+                                            citaUi.cita.actividadNombre.startsWith("Inspecci", ignoreCase = true),
+                                            citaUi.estado == EstadoCita.VENCIDA,
+                                            citaUi.cita.mes ?: -1
+                                        )
+                                        // Una ejecución no programada ya trae su propio ejecucionId (no
+                                        // tiene programacionId real: ver CitaProgramada/EjecucionNoProgramadaCacheEntity),
+                                        // así que puede navegar directo a Detalle sin el paso de
+                                        // "resolver por programación" que sí necesitan las citas del cronograma.
+                                        EstadoCita.EJECUTADA -> {
+                                            val ejecucionId = citaUi.cita.ejecucionId
+                                            if (citaUi.cita.enCola) {
+                                                scope.launch { snackbarHostState.showSnackbar(MENSAJE_EN_COLA) }
+                                            } else if (ejecucionId != null) {
+                                                onNavigateToDetalle(ejecucionId)
+                                            } else {
+                                                viewModel.resolverDetalle(
+                                                    citaUi.cita.programacionId,
+                                                    onResuelto = { id -> onNavigateToDetalle(id) },
+                                                    onError = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                                                )
+                                            }
                                         }
+                                        EstadoCita.PROGRAMADA -> Unit
                                     }
-                                    EstadoCita.PROGRAMADA -> Unit
                                 }
                             }
                         }
