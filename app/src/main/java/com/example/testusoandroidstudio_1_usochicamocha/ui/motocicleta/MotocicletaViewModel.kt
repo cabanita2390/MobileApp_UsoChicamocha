@@ -23,6 +23,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.MotoOi
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.PresionLlantasJson
 import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.LlantasRepository
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.llantas.PresionLlantasState
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.inspection.incrementoKm
 // import com.example.testusoandroidstudio_1_usochicamocha.util.Constants // Removido por solicitud del usuario
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -429,7 +430,7 @@ class MotocicletaViewModel @Inject constructor(
     fun onKilometrajeBlur() {
         val km = _uiState.value.kilometraje.toIntOrNull() ?: return
         val kmMin = _uiState.value.kilometrajeMinimo
-        val diff = km - kmMin
+        val diff = incrementoKm(km, kmMin)
         if (km <= 0) return
 
         when {
@@ -807,7 +808,7 @@ class MotocicletaViewModel @Inject constructor(
         val s = _uiState.value
         val km = s.kilometraje.toIntOrNull() ?: 0
         val kmMin = s.kilometrajeMinimo
-        val diff = km - kmMin
+        val diff = incrementoKm(km, kmMin)
 
         // Alerta ROJA: km menor al registrado (BLOQUEANTE)
         if (km > 0 && diff < 0) {

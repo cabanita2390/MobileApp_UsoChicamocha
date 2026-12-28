@@ -19,6 +19,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.Llanta
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.llantas.PresionLlantasState
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.LocalSyncCoordinator
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.vehiculo.SaveVehiculoInspectionUseCase
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.inspection.incrementoKm
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -412,7 +413,7 @@ class VehiculoViewModel @Inject constructor(
     fun onKilometrajeBlur() {
         val km = _uiState.value.kilometraje.toIntOrNull() ?: return
         val kmMin = _uiState.value.kilometrajeMinimo
-        val diff = km - kmMin
+        val diff = incrementoKm(km, kmMin)
         if (km <= 0) return
 
         when {
@@ -649,7 +650,7 @@ class VehiculoViewModel @Inject constructor(
         val s = _uiState.value
         val km = s.kilometraje.toIntOrNull() ?: 0
         val kmMin = s.kilometrajeMinimo
-        val diff = km - kmMin
+        val diff = incrementoKm(km, kmMin)
 
         // Alerta ROJA: km menor al registrado (BLOQUEANTE)
         if (km > 0 && diff < 0) {
