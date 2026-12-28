@@ -30,7 +30,9 @@ data class CumplimientoCacheEntity(
     val ejecutado: Int,
     val cumple: Boolean,
     /** Hasta cuándo se puede hacer (ISO); solo lo usan las citas sin mes. */
-    val plazo: String? = null
+    val plazo: String? = null,
+    /** Semana del mes en que está programada, 1 a 4 (backend V76, Room 73); null = sin semana. */
+    val semana: Int? = null
 )
 
 fun CumplimientoCacheEntity.toDomain(): CitaProgramada {
@@ -45,6 +47,7 @@ fun CumplimientoCacheEntity.toDomain(): CitaProgramada {
         actividadNombre = actividadNombre,
         ejecutado = ejecutado,
         cumple = cumple,
-        disciplina = disciplina
+        disciplina = disciplina,
+        semana = semana
     )
 }

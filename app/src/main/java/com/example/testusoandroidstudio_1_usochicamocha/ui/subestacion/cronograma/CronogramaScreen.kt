@@ -39,6 +39,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_N
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.frecuenciaLabel
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.colorDeEstado
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.etiquetaDeEstado
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.semanaDeCita
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.mensajeCapturaEnDesarrollo
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDisciplina
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreMes
@@ -393,10 +394,10 @@ private fun CitaRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: () -> U
  *  ("Pendiente este mes"/"Ejecutada DD/MM"/"No se realizó en el mes"). El cumplimiento del backend no trae la
  *  fecha de la visita: se usa la que sepa el teléfono (ver textoEjecutada) y, si no, el mes de la cita. */
 private fun metaDeCita(citaUi: CitaUi): String = when (citaUi.estado) {
-    EstadoCita.PENDIENTE -> "Pendiente este mes"
+    EstadoCita.PENDIENTE -> listOfNotNull("Pendiente este mes", semanaDeCita(citaUi.cita)).joinToString(" · ")
     EstadoCita.VENCIDA -> "No se realizó en el mes"
     EstadoCita.EJECUTADA -> textoEjecutada(citaUi.cita)
-    EstadoCita.PROGRAMADA -> "Aún no toca"
+    EstadoCita.PROGRAMADA -> listOfNotNull("Aún no toca", semanaDeCita(citaUi.cita)).joinToString(" · ")
     EstadoCita.CUANDO_SE_PUEDA -> "Sin mes fijo · hasta el 31/12"
 }
 

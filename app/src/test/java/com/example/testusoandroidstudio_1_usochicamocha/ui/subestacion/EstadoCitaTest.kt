@@ -80,4 +80,15 @@ class EstadoCitaTest {
         assertEquals("Ejecutada el 03/09", textoEjecutada(hecha.copy(fechaEjecucion = "2026-09-03")))
         assertEquals("Ejecutada en septiembre", textoEjecutada(hecha.copy(mes = 9)))
     }
+
+    @Test
+    fun `la semana de la cita dice sus dias y no la vence antes que su mes`() {
+        val deSemana1 = cita(2026, 9, cumple = false).copy(semana = 1)
+        assertEquals("9/2026 · Semana 1 (1 al 7)", periodoDeCita(deSemana1))
+        assertEquals("Semana 4 (22 al 30)", semanaDeCita(deSemana1.copy(semana = 4)))
+        assertEquals("Semana 4 (22 al 28)", semanaDeCita(deSemana1.copy(mes = 2, semana = 4)))
+        assertEquals(null, semanaDeCita(deSemana1.copy(mes = null)))
+        assertEquals(null, semanaDeCita(deSemana1.copy(semana = null)))
+        assertEquals(EstadoCita.PENDIENTE, estadoDeCita(deSemana1, LocalDate.of(2026, 9, 30)))
+    }
 }

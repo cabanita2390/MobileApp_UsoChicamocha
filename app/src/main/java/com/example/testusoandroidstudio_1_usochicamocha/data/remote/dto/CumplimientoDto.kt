@@ -18,7 +18,9 @@ data class CumplimientoDto(
     @SerializedName("ejecutado") val ejecutado: Int,
     @SerializedName("cumple") val cumple: Boolean,
     /** Backend V62: hasta cuándo se puede hacer (fin del mes, o 31/12 sin mes). */
-    @SerializedName("plazo") val plazo: String? = null
+    @SerializedName("plazo") val plazo: String? = null,
+    /** Backend V76: semana del mes, 1 a 4; null = sin semana (o un servidor anterior). */
+    @SerializedName("semana") val semana: Int? = null
 )
 
 fun CumplimientoDto.toDomain(): CitaProgramada {
@@ -33,7 +35,8 @@ fun CumplimientoDto.toDomain(): CitaProgramada {
         actividadNombre = actividadNombre,
         ejecutado = ejecutado,
         cumple = cumple,
-        disciplina = disciplina
+        disciplina = disciplina,
+        semana = semana
     )
 }
 
@@ -51,6 +54,7 @@ fun CumplimientoDto.toEntity(): CumplimientoCacheEntity {
         disciplina = disciplina,
         ejecutado = ejecutado,
         cumple = cumple,
-        plazo = plazo
+        plazo = plazo,
+        semana = semana
     )
 }

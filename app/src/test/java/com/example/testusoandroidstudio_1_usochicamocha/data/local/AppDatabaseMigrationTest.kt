@@ -30,7 +30,7 @@ class AppDatabaseMigrationTest {
     private val nombreDb = "migracion_test.db"
 
     private companion object {
-        const val VERSION_ACTUAL = 72
+        const val VERSION_ACTUAL = 73
     }
 
     @Before
@@ -50,7 +50,7 @@ class AppDatabaseMigrationTest {
         AppDatabase.MIGRATION_62_63, AppDatabase.MIGRATION_63_64, AppDatabase.MIGRATION_64_65,
         AppDatabase.MIGRATION_65_66, AppDatabase.MIGRATION_66_67, AppDatabase.MIGRATION_67_68,
         AppDatabase.MIGRATION_68_69, AppDatabase.MIGRATION_69_70, AppDatabase.MIGRATION_70_71,
-        AppDatabase.MIGRATION_71_72
+        AppDatabase.MIGRATION_71_72, AppDatabase.MIGRATION_72_73
     ).filter { it.startVersion >= version }.toTypedArray()
 
     private fun crearBaseEnVersion(version: Int): SQLiteDatabase {
@@ -680,6 +680,31 @@ class AppDatabaseMigrationTest {
             assertEquals(false, fila.piezaUnica)
             kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().reemplazar(listOf(fila.copy(piezaUnica = true))) }
             assertEquals(true, kotlinx.coroutines.runBlocking { db.conjuntoElementoCacheDao().getAllFlow().first() }.single().piezaUnica)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_72_a_73_el_cronograma_guardado_se_conserva_y_admite_semana() {
+        crearBaseEnVersion(72).apply {
+            execSQL(
+                "INSERT INTO mant_cumplimiento_cache (programacionId, anio, mes, estacionId, estacionNombre, estacionTipo, actividadId, " +
+                    "actividadNombre, disciplina, ejecutado, cumple) VALUES (900, 2026, 12, 5, 'Ayalas', 'BOMBEO', 20, 'Pintura', 'CIVIL', 0, 0)"
+            )
+            close()
+        }
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(72))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            assertEquals(VERSION_ACTUAL, db.openHelper.writableDatabase.version)
+            val dao = db.cumplimientoCacheDao()
+            val cita = kotlinx.coroutines.runBlocking { dao.getPorMesFlow(2026, 12).first() }.single()
+            assertEquals(null, cita.semana)
+            kotlinx.coroutines.runBlocking { dao.reemplazarMes(2026, 12, listOf(cita.copy(semana = 3))) }
+            assertEquals(3, kotlinx.coroutines.runBlocking { dao.getPorMesFlow(2026, 12).first() }.single().semana)
         } finally {
             db.close()
         }

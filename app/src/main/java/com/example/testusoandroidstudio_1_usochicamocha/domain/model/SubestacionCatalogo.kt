@@ -321,7 +321,9 @@ data class CitaProgramada(
     /** Fecha (ISO) de la visita que la cumplió, si el teléfono la sabe (registrada aquí); el cronograma del servidor no la trae. */
     val fechaEjecucion: String? = null,
     /** Código de la disciplina (CIVIL, ELECTRICO, ELECTROMECANICO). */
-    val disciplina: String = "CIVIL"
+    val disciplina: String = "CIVIL",
+    /** Semana del mes en que está programada (1 a 4; la 4 llega a fin de mes). Solo orienta: la cita vence con su mes. */
+    val semana: Int? = null
 )
 // Si una disciplina se registra desde el móvil lo dice el backend: ver Disciplina.capturaMovil.
 

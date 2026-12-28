@@ -102,7 +102,17 @@ fun textoEjecutada(cita: CitaProgramada): String =
 private val DD_MM = java.time.format.DateTimeFormatter.ofPattern("dd/MM")
 
 /** Lo que se ve de una cita en su tarjeta: el mes, o hasta cuándo si es sin mes. */
-fun periodoDeCita(cita: CitaProgramada): String = cita.mes?.let { "$it/${cita.anio}" } ?: "Hasta el 31/12/${cita.anio}"
+fun periodoDeCita(cita: CitaProgramada): String =
+    cita.mes?.let { listOfNotNull("$it/${cita.anio}", semanaDeCita(cita)).joinToString(" · ") } ?: "Hasta el 31/12/${cita.anio}"
+
+/** «Semana 2 (8 al 14)»: en qué semana de su mes está programada; null si no tiene semana. La cuarta llega a fin de mes. */
+fun semanaDeCita(cita: CitaProgramada): String? {
+    val mes = cita.mes ?: return null
+    val semana = cita.semana?.takeIf { it in 1..4 } ?: return null
+    val desde = (semana - 1) * 7 + 1
+    val hasta = if (semana == 4) YearMonth.of(cita.anio, mes).lengthOfMonth() else desde + 6
+    return "Semana $semana ($desde al $hasta)"
+}
 
 // Etiquetas en español de los códigos que expone el backend — compartidas entre
 // Detalle y el resumen del wizard de Captura para no duplicar el mapeo.

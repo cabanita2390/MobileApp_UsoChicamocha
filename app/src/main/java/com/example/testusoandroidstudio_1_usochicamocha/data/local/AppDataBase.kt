@@ -82,7 +82,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.MotivoRetrasoCacheEntity::class
     ],
-    version = 72,
+    version = 73,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1205,6 +1205,13 @@ abstract class AppDatabase : RoomDatabase() {
                 database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `tipoEquipoBombaId` INTEGER")
                 database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `tipoEquipoId` INTEGER")
                 database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `componentesQuitados` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** Semana del mes de la cita (backend V76): se llena con la próxima descarga del cronograma. */
+        val MIGRATION_72_73 = object : Migration(72, 73) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_cumplimiento_cache` ADD COLUMN `semana` INTEGER")
             }
         }
 
