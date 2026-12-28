@@ -53,7 +53,9 @@ data class ElementoDeConjuntoDto(
      */
     @SerializedName("tipoEquipoId") val tipoEquipoId: Long? = null,
     /** Backend V74: el componente del tipo (un equipo puede no tenerlo, ver EquipoDto.componentesQuitados). */
-    @SerializedName("tipoComponenteId") val tipoComponenteId: Long? = null
+    @SerializedName("tipoComponenteId") val tipoComponenteId: Long? = null,
+    /** Backend V78 (con `conPiezas=true`): pieza solo de este equipo, ningún otro la ve; null = del conjunto o de un tipo. */
+    @SerializedName("equipoId") val equipoId: Long? = null
 )
 
 /** Espejo de MedidaResponse: una medida de un elemento (NUMERO, SI_NO u OPCION). */
@@ -141,7 +143,8 @@ fun ItemCatalogoDto.elementosCache() = elementos.orEmpty().mapIndexed { i, e ->
         listaRepuestosNombre = e.listaRepuestosNombre?.trim()?.takeIf { e.listaRepuestosId != null && it.isNotEmpty() },
         piezaUnica = e.piezaUnica == true,
         tipoEquipoId = e.tipoEquipoId ?: 0L,
-        tipoComponenteId = e.tipoComponenteId.takeIf { e.tipoEquipoId != null }
+        tipoComponenteId = e.tipoComponenteId.takeIf { e.tipoEquipoId != null || e.equipoId != null },
+        equipoId = e.equipoId ?: 0L
     )
 }
 

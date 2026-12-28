@@ -9,10 +9,11 @@ import androidx.room.Entity
  * conjuntos ("Fusibles" en el Transformador y en la Subestación).
  *
  * Backend V74 (Room 72): el mismo elemento puede venir varias veces en un conjunto, una propia ([tipoEquipoId] = 0)
- * y una por cada tipo de equipo cuyos componentes lo traen; cada fila con sus repuestos, medidas y destino. Cuál vale
- * para un equipo lo decide `PlantillaCaptura`.
+ * y una por cada tipo de equipo cuyos componentes lo traen; cada fila con sus repuestos, medidas y destino. Desde V78
+ * (Room 74), también una por cada equipo que lo tiene como pieza solo suya ([equipoId]). Cuál vale para un equipo lo decide
+ * `PlantillaCaptura`.
  */
-@Entity(tableName = "mant_conjunto_elemento_cache", primaryKeys = ["conjuntoId", "elementoId", "tipoEquipoId"])
+@Entity(tableName = "mant_conjunto_elemento_cache", primaryKeys = ["conjuntoId", "elementoId", "tipoEquipoId", "equipoId"])
 data class ConjuntoElementoCacheEntity(
     val conjuntoId: Long,
     val elementoId: Long,
@@ -40,5 +41,7 @@ data class ConjuntoElementoCacheEntity(
     /** Backend V74 (Room 72): tipo de equipo de donde viene la fila; 0 = propia del conjunto (la ven todos). */
     @ColumnInfo(defaultValue = "0") val tipoEquipoId: Long = 0,
     /** Backend V74: el componente del tipo (para los componentes que un equipo no tiene); null en las propias. */
-    val tipoComponenteId: Long? = null
+    val tipoComponenteId: Long? = null,
+    /** Backend V78 (Room 74): pieza solo de este equipo; 0 = del conjunto o de un tipo. */
+    @ColumnInfo(defaultValue = "0") val equipoId: Long = 0
 )

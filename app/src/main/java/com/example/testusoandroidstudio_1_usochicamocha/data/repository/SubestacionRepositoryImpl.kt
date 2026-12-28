@@ -375,12 +375,13 @@ class SubestacionRepositoryImpl @Inject constructor(
                         destino = it.destino, pasoPropio = it.pasoPropio, listaRepuestosId = it.listaRepuestosId,
                         listaRepuestosNombre = it.listaRepuestosNombre, piezaUnica = it.piezaUnica,
                         // 0 = propia del conjunto (Room 72); las demás vienen de un tipo de equipo (backend V74).
-                        tipoEquipoId = it.tipoEquipoId.takeIf { t -> t != 0L }, tipoComponenteId = it.tipoComponenteId
+                        tipoEquipoId = it.tipoEquipoId.takeIf { t -> t != 0L }, tipoComponenteId = it.tipoComponenteId,
+                        equipoId = it.equipoId.takeIf { e -> e != 0L }
                     )
                 }.let { filas ->
                     // elementos = las propias (lo de siempre); filas = todas, para armar lo de cada equipo.
-                    base.copy(elementos = filas.filter { it.tipoEquipoId == null },
-                        filas = filas.takeIf { f -> f.any { it.tipoEquipoId != null } }.orEmpty())
+                    base.copy(elementos = filas.filter { it.delConjunto },
+                        filas = filas.takeIf { f -> f.any { !it.delConjunto } }.orEmpty())
                 }
             }
         }

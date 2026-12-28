@@ -90,8 +90,13 @@ data class ElementoDeConjunto(
     /** Backend V74: tipo de equipo de donde viene esta fila (solo la ven sus equipos); null = propia del conjunto. */
     val tipoEquipoId: Long? = null,
     /** Backend V74: el componente del tipo; un equipo que no lo tiene no ve la fila. null en las propias. */
-    val tipoComponenteId: Long? = null
+    val tipoComponenteId: Long? = null,
+    /** Backend V78: pieza solo de este equipo («+ Pieza solo de este equipo»); null = del conjunto o de un tipo. */
+    val equipoId: Long? = null
 ) {
+    /** Propia del conjunto: ni de un tipo de equipo ni de un solo equipo. */
+    val delConjunto: Boolean get() = tipoEquipoId == null && equipoId == null
+
     companion object {
         const val MOTOR = "MOTOR"
         const val BOMBA = "BOMBA"

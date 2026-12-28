@@ -30,7 +30,7 @@ class AppDatabaseMigrationTest {
     private val nombreDb = "migracion_test.db"
 
     private companion object {
-        const val VERSION_ACTUAL = 73
+        const val VERSION_ACTUAL = 74
     }
 
     @Before
@@ -50,7 +50,8 @@ class AppDatabaseMigrationTest {
         AppDatabase.MIGRATION_62_63, AppDatabase.MIGRATION_63_64, AppDatabase.MIGRATION_64_65,
         AppDatabase.MIGRATION_65_66, AppDatabase.MIGRATION_66_67, AppDatabase.MIGRATION_67_68,
         AppDatabase.MIGRATION_68_69, AppDatabase.MIGRATION_69_70, AppDatabase.MIGRATION_70_71,
-        AppDatabase.MIGRATION_71_72, AppDatabase.MIGRATION_72_73
+        AppDatabase.MIGRATION_71_72, AppDatabase.MIGRATION_72_73,
+        AppDatabase.MIGRATION_73_74
     ).filter { it.startVersion >= version }.toTypedArray()
 
     private fun crearBaseEnVersion(version: Int): SQLiteDatabase {
@@ -705,6 +706,43 @@ class AppDatabaseMigrationTest {
             assertEquals(null, cita.semana)
             kotlinx.coroutines.runBlocking { dao.reemplazarMes(2026, 12, listOf(cita.copy(semana = 3))) }
             assertEquals(3, kotlinx.coroutines.runBlocking { dao.getPorMesFlow(2026, 12).first() }.single().semana)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migracion_73_a_74_el_catalogo_guardado_se_conserva_y_admite_piezas_de_un_equipo() {
+        crearBaseEnVersion(73).apply {
+            execSQL(
+                "INSERT INTO mant_conjunto_elemento_cache (conjuntoId, elementoId, nombre, pideDetalle, orden, repuestosJson, medidasJson, " +
+                    "destino, pasoPropio, listaRepuestosId, listaRepuestosNombre, piezaUnica, tipoEquipoId, tipoComponenteId, vidaCompletoHoras) " +
+                    "VALUES (7, 70, 'Variador', 1, 2, '[r]', '[m]', 'MOTOR', 0, 4, 'Lista', 0, 3, 9, 5000), " +
+                    "(7, 70, 'Variador', 0, 1, '', '', NULL, 0, NULL, NULL, 0, 0, NULL, NULL)"
+            )
+            close()
+        }
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, nombreDb)
+            .addMigrations(*migracionesDesde(73))
+            .allowMainThreadQueries()
+            .build()
+        try {
+            assertEquals(VERSION_ACTUAL, db.openHelper.writableDatabase.version)
+            val dao = db.conjuntoElementoCacheDao()
+            val filas = kotlinx.coroutines.runBlocking { dao.getAllFlow().first() }
+            assertEquals(listOf(0L, 3L), filas.map { it.tipoEquipoId })
+            assertEquals(listOf(0L, 0L), filas.map { it.equipoId })
+            val delTipo = filas[1]
+            assertEquals("[r]", delTipo.repuestosJson)
+            assertEquals("[m]", delTipo.medidasJson)
+            assertEquals("MOTOR", delTipo.destino)
+            assertEquals(9L, delTipo.tipoComponenteId)
+            assertEquals(5000, delTipo.vidaCompletoHoras)
+            // La misma pieza en dos equipos no se pisa.
+            kotlinx.coroutines.runBlocking {
+                dao.insertAll(listOf(31L, 32L).map { filas[0].copy(equipoId = it, tipoComponenteId = it + 100) })
+            }
+            assertEquals(4, kotlinx.coroutines.runBlocking { dao.getAllFlow().first() }.size)
         } finally {
             db.close()
         }

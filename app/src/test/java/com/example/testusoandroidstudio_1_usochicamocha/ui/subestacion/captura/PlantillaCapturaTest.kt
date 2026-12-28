@@ -263,4 +263,50 @@ class PlantillaCapturaTest {
         assertNull(viejo.tipoEquipoId)
         assertTrue(viejo.componentesQuitados.isEmpty())
     }
+
+    // ---- Piezas solo de un equipo (backend V78) ----
+
+    private val varMotor1 = ElementoDeConjunto(7L, "Variador", tipoComponenteId = 501L, equipoId = 31L)
+    private val varMotor2 = ElementoDeConjunto(7L, "Variador", tipoComponenteId = 502L, equipoId = 32L)
+
+    @Test
+    fun `la pieza de un equipo solo la ve el y no cambia de donde sale lo demas`() {
+        val todas = filas + varMotor1 + varMotor2
+        assertEquals(listOf(rodTipo3, ventTipo3, varMotor1), filasParaEquipo(todas, Plantilla(3L, equipoId = 31L)))
+        assertEquals(listOf(rodTipo3, ventTipo3), filasParaEquipo(todas, Plantilla(3L, equipoId = 33L)))
+        assertEquals("sin tipo: lo del conjunto más lo suyo", listOf(bornera, rodPropio, varMotor2), filasParaEquipo(todas, Plantilla(null, equipoId = 32L)))
+        assertEquals("sin equipo no sale ninguna", listOf(bornera, rodPropio), filasParaEquipo(todas, null))
+    }
+
+    @Test
+    fun `si el tipo o el conjunto traen una con el mismo nombre queda la del equipo`() {
+        val ventSuyo = ElementoDeConjunto(5L, "Ventilador", equipoId = 31L)
+        val borneraSuya = ElementoDeConjunto(1L, "Bornera", equipoId = 31L)
+        assertEquals(listOf(rodTipo3, ventSuyo), filasParaEquipo(filas + ventSuyo, Plantilla(3L, equipoId = 31L)))
+        assertEquals(listOf(rodPropio, borneraSuya), filasParaEquipo(filas + borneraSuya, Plantilla(null, equipoId = 31L)))
+    }
+
+    @Test
+    fun `en una linea la pieza del motor sale una vez con su destino`() {
+        val encoder = ElementoDeConjunto(620L, "Encoder del motor", destino = ElementoDeConjunto.MOTOR, equipoId = 31L)
+        val r = filasParaEquipos(listOf(rodMotorTipo, encoder), listOf(Plantilla(3L, rol = ElementoDeConjunto.MOTOR, equipoId = 31L),
+            Plantilla(null, rol = ElementoDeConjunto.BOMBA, equipoId = 41L)), esPar = true)
+        assertEquals(listOf(rodMotorTipo, encoder), r)
+    }
+
+    @Test
+    fun `al buscar un elemento vale la fila de su equipo y nunca la de otro`() {
+        val conjunto = ItemIntervenido(id = 7L, nombre = "Motores", tipo = ItemIntervenido.CONJUNTO, disciplina = "ELECTRICO", elementos = listOf(bornera, rodPropio),
+            filas = filas + varMotor1 + varMotor2)
+        assertEquals(varMotor2, conjunto.filaPara(7L, Plantilla(3L, equipoId = 32L)))
+        assertNull(conjunto.filaPara(7L, Plantilla(3L, equipoId = 33L)))
+        assertEquals(7L, conjunto.filaPara(7L)?.id)
+    }
+
+    @Test
+    fun `la pieza llega del servidor a la cache con su equipo`() {
+        val dto = ItemCatalogoDto(id = 7L, nombre = "Motores", disciplina = "ELECTRICO", elementos = listOf(
+            ElementoDeConjuntoDto(id = 7L, nombre = "Variador", tipoComponenteId = 501L, equipoId = 31L), ElementoDeConjuntoDto(id = 1L, nombre = "Bornera")))
+        assertEquals(listOf(31L, 0L), dto.elementosCache().map { it.equipoId })
+    }
 }
