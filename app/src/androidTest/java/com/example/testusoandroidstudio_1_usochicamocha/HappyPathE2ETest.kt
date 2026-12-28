@@ -620,7 +620,7 @@ class HappyPathE2ETest {
 
         // Verify no pending forms message is shown (if there were pending forms)
         try {
-            composeTestRule.onNodeWithText("No hay texto de inspecciones pendientes.").assertIsDisplayed()
+            composeTestRule.onNodeWithText("No hay inspecciones pendientes.").assertIsDisplayed()
         } catch (e: AssertionError) {
             // It's okay if this text is not present - means there were no pending forms
         }

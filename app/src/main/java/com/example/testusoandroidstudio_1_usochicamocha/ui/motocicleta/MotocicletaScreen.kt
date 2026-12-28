@@ -429,7 +429,7 @@ fun MotocicletaScreen(
 
         if (uiState.saveCompleted) {
             InspectionSavedDialog(
-                assetLabel = "motocicleta",
+                assetLabel = "de la motocicleta",
                 onDismissRequest = { /* No hacer nada para forzar click en Aceptar */ },
                 onConfirm = { onNavigateBack(); viewModel.onNavigationDone() },
                 confirmButtonModifier = Modifier.testTag("btn_done_audit")

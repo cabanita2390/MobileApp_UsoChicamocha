@@ -249,7 +249,7 @@ fun PendingFormsCard(
             Spacer(modifier = Modifier.height(16.dp))
             if (pendingForms.isEmpty()) {
                 Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    Text("No hay texto de inspecciones pendientes.")
+                    Text("No hay inspecciones pendientes.")
                 }
             } else {
                 // Usamos un Column normal dentro del scroll principal en lugar de un LazyColumn anidado
@@ -334,7 +334,7 @@ fun PendingMachineOilChangeCard(
             Spacer(modifier = Modifier.height(16.dp))
             if (pendingMachineOilChange.isEmpty()) {
                 Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    Text("No hay fomularios de cambio de aceite pendientes.")
+                    Text("No hay formularios de cambio de aceite pendientes.")
                 }
             } else {
                 Column(
