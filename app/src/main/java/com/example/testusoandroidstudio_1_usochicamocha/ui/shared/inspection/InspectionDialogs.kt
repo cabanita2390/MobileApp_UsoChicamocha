@@ -45,7 +45,7 @@ fun InspectionSavedDialog(
         title = { Text("¡Inspección Guardada!", fontWeight = FontWeight.Bold) },
         text = {
             Text(
-                "La inspección del $assetLabel fue registrada correctamente en el sistema.",
+                "La inspección $assetLabel fue registrada correctamente en el sistema.",
                 style = MaterialTheme.typography.bodyMedium
             )
         },

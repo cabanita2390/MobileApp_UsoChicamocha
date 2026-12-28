@@ -183,8 +183,8 @@ internal fun PasoIntervenido(uiState: CapturaUiState, viewModel: CapturaViewMode
                 PreguntaCual(
                     titulo = tituloCual(conjunto, pregunta),
                     ayuda = when {
-                        !pregunta.varios -> "$estacion ya lo tiene en otra especialidad · elige uno"
-                        pregunta.candidatos.isNotEmpty() -> "Incluye los de otra especialidad · puedes marcar varios"
+                        !pregunta.varios -> "Elige el equipo de $estacion, o «Otro» si no está"
+                        pregunta.candidatos.isNotEmpty() -> "Elige los equipos de $estacion · puedes marcar varios"
                         else -> "$estacion tiene ${equipos.size} · puedes marcar varios"
                     },
                     falta = elegidos.isEmpty()

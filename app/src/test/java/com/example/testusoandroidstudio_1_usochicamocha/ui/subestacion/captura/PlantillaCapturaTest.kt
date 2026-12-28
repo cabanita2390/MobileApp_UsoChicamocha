@@ -20,7 +20,7 @@ import org.junit.Test
 
 /**
  * El tipo de equipo como plantilla (backend V74): lo que se le pregunta a cada equipo en un conjunto sale de las
- * filas propias más las de su tipo, sin los componentes que no tiene (igual que CatalogoElementos.paraEquipo).
+ * su tipo, sin los componentes que no tiene, o de lo propio del conjunto si no tiene tipo (igual que CatalogoElementos.paraEquipo).
  */
 class PlantillaCapturaTest {
 
@@ -43,22 +43,50 @@ class PlantillaCapturaTest {
     }
 
     @Test
-    fun `un equipo con tipo ve lo propio mas lo de su tipo y la fila del tipo reemplaza a la propia`() {
-        assertEquals(listOf(bornera, rodTipo3, ventTipo3), filasParaEquipo(filas, Plantilla(3L)))
-        assertEquals(listOf(bornera, rodPropio, devTipo4), filasParaEquipo(filas, Plantilla(4L)))
+    fun `un equipo con tipo ve solo lo de su tipo, no lo del conjunto`() {
+        assertEquals(listOf(rodTipo3, ventTipo3), filasParaEquipo(filas, Plantilla(3L)))
+        assertEquals(listOf(devTipo4), filasParaEquipo(filas, Plantilla(4L)))
+        // Un tipo sin nada en este conjunto (solo es de otra disciplina): lo del conjunto.
+        assertEquals(listOf(bornera, rodPropio), filasParaEquipo(filas, Plantilla(99L)))
     }
 
     @Test
-    fun `un componente quitado no se pregunta y si tapaba una propia vuelve la propia`() {
-        assertEquals(listOf(bornera, rodTipo3), filasParaEquipo(filas, Plantilla(3L, setOf(32L))))
-        assertEquals(listOf(bornera, rodPropio, ventTipo3), filasParaEquipo(filas, Plantilla(3L, setOf(31L))))
+    fun `un componente quitado no se pregunta y no hace volver el del conjunto`() {
+        assertEquals(listOf(rodTipo3), filasParaEquipo(filas, Plantilla(3L, setOf(32L))))
+        assertEquals(listOf(ventTipo3), filasParaEquipo(filas, Plantilla(3L, setOf(31L))))
+        assertTrue(filasParaEquipo(filas, Plantilla(3L, setOf(31L, 32L))).isEmpty())
+    }
+
+    @Test
+    fun `lo de paso propio y la pieza unica del conjunto se siguen preguntando a un equipo con tipo`() {
+        val alineacion = ElementoDeConjunto(8L, "Alineación láser", pasoPropio = true)
+        val acoplamiento = ElementoDeConjunto(9L, "Acoplamiento", piezaUnica = true)
+        assertEquals(listOf(rodTipo3, ventTipo3, alineacion, acoplamiento), filasParaEquipo(filas + alineacion + acoplamiento, Plantilla(3L)))
+    }
+
+    @Test
+    fun `en un par lo del conjunto se reparte sin repetir lo que trae el tipo`() {
+        val rodamientos = ElementoDeConjunto(610L, "Rodamientos", destino = ElementoDeConjunto.AMBOS)
+        val empaque = ElementoDeConjunto(611L, "Empaque", destino = ElementoDeConjunto.AMBOS)
+        val sello = ElementoDeConjunto(612L, "Sello mecánico", destino = ElementoDeConjunto.BOMBA)
+        val deLinea = listOf(rodamientos, empaque, sello, rodMotorTipo)
+        val motor = Plantilla(3L, rol = ElementoDeConjunto.MOTOR)
+        val bomba = Plantilla(null, rol = ElementoDeConjunto.BOMBA)
+        assertEquals(listOf(empaque, rodMotorTipo), filasParaEquipo(deLinea, motor, esPar = true))
+        assertEquals(listOf(rodamientos, empaque, sello), filasParaEquipo(deLinea, bomba, esPar = true))
+        // En la línea «Rodamientos» queda solo para la bomba: el tipo del motor ya trae los suyos.
+        assertEquals(
+            listOf(rodamientos.copy(nombre = "Rodamientos de la bomba", destino = ElementoDeConjunto.BOMBA), empaque, sello, rodMotorTipo),
+            filasParaEquipos(deLinea, listOf(motor, bomba), esPar = true)
+        )
     }
 
     @Test
     fun `en una linea se une lo del motor y lo de la bomba sin repetir y en el orden del conjunto`() {
         val union = filasParaEquipos(filas, listOf(Plantilla(4L), Plantilla(3L)))
-        // «Rodamientos»: propia para el del tipo 4 y del tipo para el del tipo 3: queda la del tipo, en su lugar.
-        assertEquals(listOf(bornera, rodTipo3, ventTipo3, devTipo4), union)
+        assertEquals(listOf(rodTipo3, ventTipo3, devTipo4), union)
+        // «Rodamientos»: propia para el que no tiene tipo y del tipo para el otro: queda la del tipo, en su lugar.
+        assertEquals(listOf(bornera, rodTipo3, ventTipo3), filasParaEquipos(filas, listOf(Plantilla(null), Plantilla(3L))))
     }
 
     @Test
@@ -110,10 +138,10 @@ class PlantillaCapturaTest {
         val s = estado(motores(varios = false), listOf(motor(31L, 3L, setOf(32L))))
         val g = s.gruposElementos.single()
         assertEquals(31L, g.equipoId)
-        assertEquals(listOf(1L, 2L), g.elementos.map { it.id })
+        assertEquals(listOf(2L), g.elementos.map { it.id })
         assertEquals("las medidas son las de la fila del tipo", listOf(tempTipo3), s.medidasDe(g.marca(2L)))
         // El estado se pide de todo lo que se le pregunta a ese equipo.
-        assertEquals(listOf(g.marca(1L), g.marca(2L)), s.marcasPorCalificar)
+        assertEquals(listOf(g.marca(2L)), s.marcasPorCalificar)
     }
 
     @Test
@@ -121,8 +149,8 @@ class PlantillaCapturaTest {
         val s = estado(motores(varios = true), listOf(motor(31L, 3L), motor(32L, 4L), motor(33L, null)))
             .copy(equiposElegidos = mapOf(7L to setOf(31L, 32L, 33L)))
         val porEquipo = s.gruposElementos.associate { it.equipoId to it.elementos.map { e -> e.id } }
-        assertEquals(listOf(1L, 2L, 5L), porEquipo[31L])
-        assertEquals(listOf(1L, 2L, 6L), porEquipo[32L])
+        assertEquals(listOf(2L, 5L), porEquipo[31L])
+        assertEquals(listOf(6L), porEquipo[32L])
         assertEquals(listOf(1L, 2L), porEquipo[33L])
     }
 
@@ -130,7 +158,7 @@ class PlantillaCapturaTest {
     fun `sin equipo en la estacion, lo del tipo por defecto del conjunto, con el que nace el equipo`() {
         val g = estado(motores(varios = false, tipoPorDefecto = 4L), emptyList()).gruposElementos.single()
         assertNull(g.equipoId)
-        assertEquals(listOf(1L, 2L, 6L), g.elementos.map { it.id })
+        assertEquals(listOf(6L), g.elementos.map { it.id })
         // Sin tipo por defecto, lo propio.
         assertEquals(listOf(1L, 2L), estado(motores(varios = false), emptyList()).gruposElementos.single().elementos.map { it.id })
     }
@@ -139,7 +167,7 @@ class PlantillaCapturaTest {
     fun `lo marcado de un elemento del tipo se envia con su equipo como siempre`() {
         val s0 = estado(motores(varios = false), listOf(motor(31L, 3L)))
         val g = s0.gruposElementos.single()
-        val s = s0.copy(elementosMarcados = setOf(g.marca(5L)), estados = mapOf(g.marca(1L) to "BUENO", g.marca(2L) to "BUENO", g.marca(5L) to "MALO"))
+        val s = s0.copy(elementosMarcados = setOf(g.marca(5L)), estados = mapOf(g.marca(2L) to "BUENO", g.marca(5L) to "MALO"))
         val enviado = s.elementosAEnviar.first { it.intervenido == true }
         assertEquals(7L, enviado.conjuntoId)
         assertEquals(5L, enviado.elementoId)

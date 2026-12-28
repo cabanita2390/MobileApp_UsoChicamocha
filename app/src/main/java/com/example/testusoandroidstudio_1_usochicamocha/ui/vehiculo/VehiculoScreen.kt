@@ -105,7 +105,7 @@ fun VehiculoScreen(
     // ─ Diálogo de éxito  ──────────────────────────────────────
     if (uiState.showSuccessDialog) {
         InspectionSavedDialog(
-            assetLabel = "vehículo",
+            assetLabel = "del vehículo",
             onDismissRequest = { viewModel.onSuccessDialogDismiss() },
             onConfirm = { viewModel.onSuccessDialogDismiss() }
         )

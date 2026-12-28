@@ -2760,7 +2760,7 @@ class CapturaViewModelTest {
         assertTrue(pregunta.conOtro)
         assertFalse(pregunta.varios)
         assertEquals("¿Cuál Motores?", tituloCual(motoresUnico, pregunta))
-        assertEquals("de Electromecánico", s.pistaDe(motorA1))
+        assertEquals("ya está en Electromecánico", s.pistaDe(motorA1))
         assertEquals(listOf(motoresUnico), s.conjuntosSinElegir)
         assertEquals("Elige cuál Motores", faltaCual(motoresUnico, pregunta))
 
