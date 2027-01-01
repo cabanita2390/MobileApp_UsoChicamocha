@@ -161,9 +161,11 @@ class VehiculoInspectionRepositoryImpl @Inject constructor(
                     if (resp.isSuccessful && resp.body() != null) {
                         val doc = resp.body()!!
                         
-                        val soatDB  = doc.fechaVencSoat?.take(7)  ?: ""
-                        val tecnoDB = doc.fechaVencTecno?.take(7) ?: ""
-                        val extDB   = doc.fechaVencExtintor?.take(7) ?: ""
+                        // La fecha completa: con solo año-mes contaba desde el día 1 y, sin señal, un SOAT
+                        // vigente hasta el 13 salía vencido desde el 2 y bloqueaba la inspección.
+                        val soatDB  = doc.fechaVencSoat     ?: ""
+                        val tecnoDB = doc.fechaVencTecno    ?: ""
+                        val extDB   = doc.fechaVencExtintor ?: ""
                         // LICENCIA no se sincroniza aquí: viene del perfil del conductor en la pantalla de inspección
 
                         val docsToCache = listOf(
