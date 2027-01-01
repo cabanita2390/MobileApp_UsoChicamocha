@@ -2616,6 +2616,29 @@ class CapturaViewModelTest {
         io.mockk.coVerify { borradoresCaptura.borrar("cita_100") }
     }
 
+    @Test
+    fun `volver desde la Cola a un registro ya guardado no deja otra vez su borrador`() = runTest {
+        coEvery { guardarEjecucionLocalUseCase(any(), any()) } just Runs
+        createViewModel()
+        citaListaParaGuardar()
+        viewModel.onSiguiente()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.saveCompleted)
+        io.mockk.clearMocks(borradoresCaptura, answers = false)
+
+        // Cola → Atrás: la pantalla vuelve a pedir la cita; luego sale y el ciclo de vida manda guardar lo que lleva.
+        viewModel.cargarDesdeCita(
+            programacionId = 100L, estacionId = estacion.id, actividadId = actividad.id,
+            esInspeccion = true, vencida = false
+        )
+        advanceUntilIdle()
+        viewModel.onConfirmacionMostrada()
+        viewModel.persistirBorrador()
+        advanceUntilIdle()
+
+        io.mockk.coVerify(exactly = 0) { borradoresCaptura.guardar(any(), any()) }
+    }
+
     private fun borradorDeCita(uuid: String = "uuid-del-borrador") = BorradorCaptura.de(
         CapturaUiState(
             currentStep = 2, programacionId = 100L, estacionId = estacion.id, estacionNombre = "Duitama",

@@ -1165,6 +1165,8 @@ class CapturaViewModel @Inject constructor(
     private var claveBorrador: String? = null
     /** Ya se miró si había un borrador en disco: antes de eso no se escribe (pisaría el que estaba). */
     private var borradorRevisado = false
+    /** Ya está en la cola: volver a esta pantalla (p. ej. desde la Cola) no abre ni escribe otro borrador suyo. */
+    private var capturaGuardada = false
     /** El borrador encontrado en disco, mientras el técnico decide si lo continúa. */
     private var borradorEnDisco: BorradorCaptura? = null
     private var ultimoPasoPersistido = -1
@@ -1546,7 +1548,7 @@ class CapturaViewModel @Inject constructor(
      * pregunta «¿Continuar?». Tras la muerte del proceso el formulario ya volvió del SavedStateHandle: no se pregunta.
      */
     private fun revisarBorradorEnDisco(clave: String) {
-        if (claveBorrador != null || _uiState.value.esEdicion) return
+        if (capturaGuardada || claveBorrador != null || _uiState.value.esEdicion) return
         claveBorrador = clave
         if (borradorRestaurado) {
             borradorRevisado = true
@@ -2389,6 +2391,7 @@ class CapturaViewModel @Inject constructor(
                 runCatching { tokenManager.saveUltimaDisciplinaNoProgramada(s.disciplinaSeleccionada) }
             }
             // Ya está en la cola: el borrador en disco sobra (y no se vuelve a escribir).
+            capturaGuardada = true
             claveBorrador?.let { c -> enFilaDeBorrador { borradoresCaptura.borrar(c) } }
             claveBorrador = null
             observarEnvio(ejecucion.uuidCliente)
