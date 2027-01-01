@@ -28,12 +28,27 @@ class PropietarioColas @Inject constructor(
     }
 
     suspend fun alCerrarSesion() {
+        // Auditoría H-33: si asignar el dueño falla se reintenta una vez, y la sesión se limpia siempre
+        // (si no, el siguiente usuario heredaría la sesión anterior).
+        for (intento in 0..1) {
+            try {
+                val usuarioId = tokenManager.getUserId().first()?.toLong() ?: dao.usuarioEnSesion()
+                if (usuarioId != null) dao.asignarPendientesSinDueno(usuarioId)
+                break
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.e("PropietarioColas", "No se pudo asignar el dueño de los pendientes (intento ${intento + 1})", e)
+            }
+        }
+        limpiar()
+    }
+
+    private suspend fun limpiar() {
         try {
-            val usuarioId = tokenManager.getUserId().first()?.toLong() ?: dao.usuarioEnSesion()
-            if (usuarioId != null) dao.asignarPendientesSinDueno(usuarioId)
             dao.limpiarSesion()
         } catch (e: Exception) {
-            Log.e("PropietarioColas", "No se pudo asignar el dueño de los pendientes al cerrar sesión", e)
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.e("PropietarioColas", "No se pudo limpiar la sesión de las colas", e)
         }
     }
 

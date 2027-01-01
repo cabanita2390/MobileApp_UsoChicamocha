@@ -37,6 +37,8 @@ data class SubestacionHomeUiState(
     val pendientes: Int = 0,
     val pendientesDelMes: Int = 0,
     val vencidas: Int = 0,
+    /** Citas sin mes del año que faltan (backend V62): «cuando se pueda»; no suman a pendientes ni a vencidas. */
+    val cuandoSePuede: Int = 0,
     val realizadasCount: Int = 0,
     val estacionesTotal: Int = 0,
     val responsableNombre: String = "",
@@ -82,8 +84,8 @@ class SubestacionHomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            tokenManager.getUsername().collect { username ->
-                _uiState.update { it.copy(responsableNombre = username ?: "") }
+            tokenManager.getNombreVisible().collect { nombre ->
+                _uiState.update { it.copy(responsableNombre = nombre ?: "") }
             }
         }
     }
@@ -92,8 +94,10 @@ class SubestacionHomeViewModel @Inject constructor(
      * Suscribe al caché local del año en curso (Room, offline-first) y dispara un
      * refresco en segundo plano contra el backend — best-effort: si falla (sin red),
      * la pantalla se queda con los últimos KPIs cacheados en vez de quedar vacía/rota.
+     * Se llama en cada regreso a la pantalla: del cumplimiento baja el mes en curso y el año
+     * completo solo cada 6 horas; [forzarCompleto] (refresco manual) baja los 12 meses.
      */
-    fun cargar() {
+    fun cargar(forzarCompleto: Boolean = false) {
         val hoy = LocalDate.now()
         _uiState.update { it.copy(isLoading = true) }
 
@@ -101,11 +105,13 @@ class SubestacionHomeViewModel @Inject constructor(
         localJob = viewModelScope.launch {
             combine(
                 obtenerCumplimientoAnioLocalUseCase(hoy.year),
-                obtenerEjecucionesNoProgramadasAnioLocalUseCase(hoy.year)
-            ) { programadas, noProgramadas -> programadas to noProgramadas }
-                .collect { (todas, noProgramadas) ->
-                // Lo que el operario registra en la app: Electromecánico se consulta pero no suma aquí.
-                val citas = todas.filter { it.capturaHabilitada }
+                obtenerEjecucionesNoProgramadasAnioLocalUseCase(hoy.year),
+                com.example.testusoandroidstudio_1_usochicamocha.domain.model.DisciplinasVigentes.flujo
+            ) { programadas, noProgramadas, disciplinas -> Triple(programadas, noProgramadas, disciplinas) }
+                .collect { (todas, noProgramadas, disciplinas) ->
+                // Lo que el operario registra en la app: una disciplina sin captura móvil se consulta pero no suma aquí.
+                val conCaptura = disciplinas.filter { it.capturaMovil }.map { it.codigo }
+                val citas = todas.filter { it.disciplina in conCaptura }
                 val conEstado = citas.map { it to estadoDeCita(it, hoy) }
                 val delMes = conEstado.filter { it.first.anio == hoy.year && it.first.mes == hoy.monthValue }
                 val ejecutadasDelMes = delMes.count { it.second == EstadoCita.EJECUTADA }
@@ -130,10 +136,11 @@ class SubestacionHomeViewModel @Inject constructor(
                         pendientes = pendientesDelMes + vencidas,
                         pendientesDelMes = pendientesDelMes,
                         vencidas = vencidas,
+                        cuandoSePuede = conEstado.count { it.second == EstadoCita.CUANDO_SE_PUEDA && it.first.anio == hoy.year },
                         realizadasCount = realizadasCount,
                         diasRestantes = hoy.lengthOfMonth() - hoy.dayOfMonth,
-                        porHacerPorDisciplina = com.example.testusoandroidstudio_1_usochicamocha.domain.model.DISCIPLINAS_CON_CAPTURA
-                            .sortedBy { d -> if (d == "CIVIL") 0 else 1 }
+                        // En el orden del backend.
+                        porHacerPorDisciplina = conCaptura
                             .map { d -> d to delMes.count { c -> c.first.disciplina == d && c.second == EstadoCita.PENDIENTE } }
                     )
                 }
@@ -141,7 +148,7 @@ class SubestacionHomeViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            sincronizarCumplimientoAnioUseCase(hoy.year)
+            sincronizarCumplimientoAnioUseCase.paraHome(forzarCompleto)
                 .onFailure { _uiState.update { it.copy(isLoading = false) } }
         }
         viewModelScope.launch {

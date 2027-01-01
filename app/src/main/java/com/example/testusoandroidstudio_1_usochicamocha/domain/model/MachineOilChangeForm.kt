@@ -16,7 +16,10 @@ data class MachineOilChangeForm(
     val type: String,
     val isSynced: Boolean = false,
     val isSyncing: Boolean = false,
-    val syncError: String? = null
+    val syncError: String? = null,
+    val uuidCliente: String = java.util.UUID.randomUUID().toString(),
+    /** El servidor lo rechazó: no se reintenta solo (ver [syncError]). */
+    val rechazado: Boolean = false
 )
 
 fun MachineOilChangeForm.toEntity(): MachineOilChangeEntity {
@@ -32,7 +35,9 @@ fun MachineOilChangeForm.toEntity(): MachineOilChangeEntity {
         type = this.type,
         isSynced = this.isSynced,
         isSyncing = this.isSyncing,
-        syncError = this.syncError
+        syncError = this.syncError,
+        uuidCliente = this.uuidCliente,
+        rechazado = this.rechazado
     )
 }
 fun MachineOilChangeForm.toOilChangeRequest(): OilChangeRequest {
@@ -42,6 +47,7 @@ fun MachineOilChangeForm.toOilChangeRequest(): OilChangeRequest {
         brandId = this.brandId.toLong(),
         quantity = this.quantity.toDouble(),
         currentHourMeter = this.currentHourMeter.toDouble(),
-        averageHoursChange = this.averageHoursChange
+        averageHoursChange = this.averageHoursChange,
+        uuidCliente = this.uuidCliente
     )
 }

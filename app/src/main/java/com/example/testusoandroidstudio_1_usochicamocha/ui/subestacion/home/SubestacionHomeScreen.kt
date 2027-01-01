@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudSync
@@ -26,6 +25,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +68,8 @@ fun SubestacionHomeScreen(
     onNavigateToCaptura: () -> Unit,
     onNavigateToCronograma: () -> Unit,
     onNavigateToPendientes: () -> Unit,
+    /** La fila «N sin hacer de meses cerrados» abre Pendientes ya en «Vencidas». */
+    onNavigateToVencidas: () -> Unit = onNavigateToPendientes,
     onNavigateToRealizadas: () -> Unit = {},
     onNavigateToCola: () -> Unit,
     onNavigateToOrden: (Long) -> Unit = {},
@@ -107,7 +114,7 @@ fun SubestacionHomeScreen(
 
             SubestacionHeroCard(
                 uiState = uiState,
-                onVerPendientes = onNavigateToPendientes,
+                onVerVencidas = onNavigateToVencidas,
                 onVerCronograma = onNavigateToCronograma,
                 onVerDisciplina = onNavigateToCronogramaDisciplina
             )
@@ -126,7 +133,7 @@ fun SubestacionHomeScreen(
             )
             SubestacionNavCard(
                 title = "Pendientes por realizar",
-                subtitle = "${uiState.pendientesDelMes} de ${uiState.mesLabel} · ${uiState.vencidas} de meses cerrados",
+                subtitle = subtituloPendientes(uiState.pendientesDelMes, uiState.mesLabel, uiState.vencidas, uiState.cuandoSePuede),
                 icon = Icons.Filled.PendingActions,
                 iconBg = SubestacionColors.RedBg,
                 iconTint = SubestacionColors.Red,
@@ -163,7 +170,7 @@ fun SubestacionHomeScreen(
 @Composable
 private fun SubestacionHeroCard(
     uiState: SubestacionHomeUiState,
-    onVerPendientes: () -> Unit,
+    onVerVencidas: () -> Unit,
     onVerCronograma: () -> Unit,
     onVerDisciplina: (String) -> Unit
 ) {
@@ -237,33 +244,30 @@ private fun SubestacionHeroCard(
                         color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.SemiBold, fontSize = 11.sp
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Una fila por disciplina, a todo el ancho: lado a lado, en 360 dp, «Electromecánico» no cabía ni con la
+                // letra más chica (prueba en un Poco X7 Pro 2026-12-23).
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     uiState.porHacerPorDisciplina.forEach { (disciplina, porHacer) ->
-                        Column(
+                        Row(
                             Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color.White.copy(alpha = 0.15f))
                                 .clickable { onVerDisciplina(disciplina) }
-                                .padding(horizontal = 13.dp, vertical = 11.dp)
+                                .padding(horizontal = 13.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                if (disciplina == "ELECTRICO") {
-                                    Icon(
-                                        androidx.compose.material.icons.Icons.Filled.Bolt, contentDescription = null,
-                                        tint = Color.White, modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                }
-                                Text(
-                                    com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDisciplina(disciplina),
-                                    color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text("›", color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                            }
-                            Text("$porHacer", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.padding(top = 4.dp))
-                            Text("por hacer", color = Color.White.copy(alpha = 0.85f), fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp)
+                            TextoUnaLinea(
+                                com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDisciplina(disciplina),
+                                color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text("$porHacer", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                            Text(
+                                " por hacer", color = Color.White.copy(alpha = 0.85f), fontWeight = FontWeight.SemiBold, fontSize = 11.sp,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                            Text("›", color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                         }
                     }
                 }
@@ -273,7 +277,7 @@ private fun SubestacionHeroCard(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color.White)
-                            .clickable(onClick = onVerPendientes)
+                            .clickable(onClick = onVerVencidas)
                             .padding(horizontal = 13.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -290,6 +294,42 @@ private fun SubestacionHeroCard(
             }
         }
     }
+}
+
+/**
+ * Texto en una sola línea que nunca se parte a mitad de palabra («Electromecá / nico» en un teléfono de
+ * 1080 px): si no cabe, la letra se achica de a poco hasta [tamanoMinimo]; si ni así cabe, termina en «…».
+ * No se dibuja hasta encontrar el tamaño, para que no se vea saltar.
+ */
+@Composable
+private fun TextoUnaLinea(
+    texto: String,
+    color: Color,
+    fontWeight: FontWeight,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+    tamanoMinimo: TextUnit = 9.sp
+) {
+    var tamano by remember(texto, fontSize) { mutableStateOf(fontSize) }
+    var listo by remember(texto, fontSize) { mutableStateOf(false) }
+    Text(
+        texto,
+        color = color,
+        fontWeight = fontWeight,
+        fontSize = tamano,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.drawWithContent { if (listo) drawContent() },
+        onTextLayout = { r ->
+            val noCabe = r.hasVisualOverflow || (r.lineCount > 0 && r.isLineEllipsized(0))
+            if (noCabe && tamano.value > tamanoMinimo.value) {
+                tamano = maxOf(tamano.value * 0.92f, tamanoMinimo.value).sp
+            } else {
+                listo = true
+            }
+        }
+    )
 }
 
 @Composable
@@ -330,3 +370,13 @@ private fun SubestacionNavCard(
         Text("›", color = SubestacionColors.Purple, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
     }
 }
+
+/**
+ * «5 por hacer en diciembre · 2 atrasadas · 2 cuando se pueda». Las atrasadas (de meses ya cerrados) y las sin mes
+ * (V62, no son del mes ni vencen) solo se dicen si hay: «0 de meses cerrados» no le decía nada al operario.
+ */
+internal fun subtituloPendientes(delMes: Int, mes: String, atrasadas: Int, cuandoSePuede: Int): String = buildList {
+    add("$delMes por hacer en ${mes.lowercase()}")
+    if (atrasadas > 0) add("$atrasadas ${if (atrasadas == 1) "atrasada" else "atrasadas"}")
+    if (cuandoSePuede > 0) add("$cuandoSePuede cuando se pueda")
+}.joinToString(" · ")

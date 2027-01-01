@@ -36,11 +36,11 @@ class LoginViewModel @Inject constructor(
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
     fun onUsernameChange(username: String) {
-        _uiState.update { it.copy(username = username) }
+        _uiState.update { it.copy(username = username, error = null) }
     }
 
     fun onPasswordChange(password: String) {
-        _uiState.update { it.copy(password = password) }
+        _uiState.update { it.copy(password = password, error = null) }
     }
 
     fun onLoginClicked() {
@@ -65,7 +65,7 @@ class LoginViewModel @Inject constructor(
                 // Si el login es exitoso, procedemos inmediatamente
                 _uiState.update { it.copy(isLoading = false, loginSuccess = true) }
             }.onFailure { loginException ->
-                _uiState.update { it.copy(isLoading = false, error = loginException.message) }
+                _uiState.update { it.copy(isLoading = false, error = mensajeErrorLogin(loginException)) }
             }
         }
     }

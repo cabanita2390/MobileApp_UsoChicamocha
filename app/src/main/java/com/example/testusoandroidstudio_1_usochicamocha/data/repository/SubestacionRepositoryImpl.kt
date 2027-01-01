@@ -18,11 +18,15 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ImageE
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.toCacheEntity
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.toDomain
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.ApiService
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.esRechazoPermanente
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.mensajeErrorBackend
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.motivoRechazoServidor
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.EjecucionEditRequestDto
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.EjecucionRequestDto
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.EjecucionResponseDto
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.elementosCache
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.toDomain
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.toDto
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.toEntity
 import com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.toNoProgramadaCacheEntity
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ActividadCatalogo
@@ -39,7 +43,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -60,8 +66,22 @@ class SubestacionRepositoryImpl @Inject constructor(
     private val ejecucionNoProgramadaCacheDao: EjecucionNoProgramadaCacheDao,
     private val ordenAsignadaCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.OrdenAsignadaCacheDao,
     private val dataStore: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
-    private val itemIntervenidoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ItemIntervenidoCacheDao
+    private val itemIntervenidoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ItemIntervenidoCacheDao,
+    private val disciplinaCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.DisciplinaCacheDao,
+    private val conjuntoElementoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ConjuntoElementoCacheDao,
+    private val equipoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.EquipoCacheDao,
+    private val motivoRetrasoCacheDao: com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.MotivoRetrasoCacheDao
 ) : SubestacionRepository {
+
+    init {
+        // Las disciplinas de Room quedan en memoria para las pantallas (ver DisciplinasVigentes) y se
+        // vuelven a publicar cada vez que una sincronización las cambia.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            disciplinaCacheDao.getAllFlow().collect { filas ->
+                com.example.testusoandroidstudio_1_usochicamocha.domain.model.DisciplinasVigentes.actualizar(filas.map { it.toDomain() })
+            }
+        }
+    }
 
     companion object {
         private const val TAG = "SubestacionRepositoryImpl"
@@ -70,6 +90,11 @@ class SubestacionRepositoryImpl @Inject constructor(
         private const val MAX_PAGINAS = 100
         /** JSON {"DISCIPLINA:TIPO": [textos]} con las observaciones más usadas (DataStore, sin migración de Room). */
         private val KEY_OBS_FRECUENTES = androidx.datastore.preferences.core.stringPreferencesKey("subestacion_obs_frecuentes")
+        /** JSON {"DISCIPLINA": [textos]} con los críticos escritos más usados (DataStore, sin migración de Room). */
+        private val KEY_CRITICOS_FRECUENTES = androidx.datastore.preferences.core.stringPreferencesKey("subestacion_criticos_frecuentes")
+        /** Fin de la última descarga completa (12 meses) del cumplimiento de un año, en epoch ms. */
+        private fun keyCumplimientoCompleto(anio: Int) =
+            androidx.datastore.preferences.core.longPreferencesKey("subestacion_cumplimiento_completo_$anio")
         private val gson = com.google.gson.Gson()
         private val tipoMapa = object : com.google.gson.reflect.TypeToken<Map<String, List<String>>>() {}.type
     }
@@ -104,7 +129,27 @@ class SubestacionRepositoryImpl @Inject constructor(
         imageDao.descartarPerdidas(ejecucionUuid)
     }
 
+    override fun contarRechazados(): Flow<Int> = ejecucionDao.contarRechazadosFlow()
+
+    override suspend fun reintentarRechazado(ejecucionUuid: String) {
+        ejecucionDao.quitarRechazo(ejecucionUuid)
+    }
+
+    // Sus fotos se quedan en pending_images pero nunca suben: la ejecución no tiene serverId (ver
+    // ImageDao.getPendingImagesForSync), y la Cola ya no la muestra.
+    override suspend fun quitarAvisoCita(ejecucionUuid: String) = ejecucionDao.quitarAvisoCita(ejecucionUuid)
+
+    override suspend fun descartarEjecucion(ejecucionUuid: String) {
+        ejecucionDao.descartar(ejecucionUuid)
+    }
+
     override suspend fun saveEjecucionLocally(ejecucion: Ejecucion, imageUris: List<String>) {
+        // El uuidCliente es uno por captura: si ya se guardó (doble toque, borrador retomado tras guardar),
+        // no se encola dos veces.
+        if (ejecucionDao.getByUuid(ejecucion.uuidCliente) != null) {
+            Log.w(TAG, "Ejecucion ${ejecucion.uuidCliente} ya estaba en el equipo: no se vuelve a guardar")
+            return
+        }
         val entity = ejecucion.toEntity()
         ejecucionDao.insertEjecucion(entity)
         // La orden ya se ejecutó en el teléfono: sale de "Prioritarias" aunque no haya señal.
@@ -163,15 +208,30 @@ class SubestacionRepositoryImpl @Inject constructor(
                 conjuntoIds = ejecucion.conjuntoIds.takeIf { it.isNotEmpty() },
                 elementoIds = ejecucion.elementoIds.takeIf { it.isNotEmpty() },
                 conjuntoOtro = ejecucion.conjuntoOtro,
-                elementoOtro = ejecucion.elementoOtro
+                elementoOtro = ejecucion.elementoOtro,
+                elementosMarcados = ejecucion.elementosMarcados.map { it.toDto() }.takeIf { it.isNotEmpty() },
+                elementosOtros = ejecucion.elementosOtros.map { it.toDto() }.takeIf { it.isNotEmpty() },
+                repuestos = ejecucion.repuestos.map { it.toDto() }.takeIf { it.isNotEmpty() },
+                lecturasHoras = ejecucion.lecturasHoras.map { it.toDto() }.takeIf { it.isNotEmpty() },
+                motivoRetrasoId = ejecucion.motivoRetrasoId,
+                motivoRetrasoDetalle = ejecucion.motivoRetrasoDetalle?.trim()?.takeIf { ejecucion.motivoRetrasoId == null && it.isNotEmpty() },
+                criticoOtro = ejecucion.criticoOtro?.trim()?.takeIf { it.isNotEmpty() }
             )
             val response = apiService.registrarEjecucionSubestacion(request)
 
             if (response.isSuccessful && response.body() != null) {
                 val serverId = response.body()!!.id
-                ejecucionDao.markAsSynced(ejecucion.uuidCliente, serverId)
+                ejecucionDao.markAsSynced(ejecucion.uuidCliente, serverId,
+                    avisoCitaNoEnlazada(ejecucion.programacionId, ejecucion.ordenId, response.body()!!.programacionId))
                 Log.d(TAG, "✅ Ejecucion ${ejecucion.uuidCliente} synced with serverId: $serverId")
                 Result.success(Unit)
+            } else if (esRechazoPermanente(response.code())) {
+                // Reintentar no lo arregla (p. ej. la actividad o la orden ya no existen): se guarda el motivo
+                // y espera al técnico en la Cola en vez de reintentarse para siempre sin decir por qué.
+                val motivo = motivoRechazoServidor(runCatching { response.errorBody()?.string() }.getOrNull(), response.code())
+                ejecucionDao.marcarRechazado(ejecucion.uuidCliente, motivo)
+                Log.e(TAG, "⛔ Ejecucion ${ejecucion.uuidCliente} rechazada por el servidor (${response.code()}): $motivo")
+                Result.failure(Exception(motivo))
             } else {
                 ejecucionDao.markSyncFailed(ejecucion.uuidCliente)
                 Log.e(TAG, "❌ Ejecucion ${ejecucion.uuidCliente} sync failed: ${response.code()}")
@@ -193,18 +253,20 @@ class SubestacionRepositoryImpl @Inject constructor(
 
     /** Mismo flujo que FormRepositoryImpl.syncImage, pero con nombre de parte "file" (no "imagen"). */
     override suspend fun syncEvidencia(ejecucionServerId: Long, imageUri: String): Result<Unit> {
+        var tempFile: File? = null
         return try {
             val uri = Uri.parse(imageUri)
             val inputStream = context.contentResolver.openInputStream(uri)
                 ?: return Result.failure(Exception("No se pudo abrir el URI: $imageUri"))
 
-            val tempFile = File(context.cacheDir, "temp_ejecucion_${System.currentTimeMillis()}.jpg")
+            val copia = File(context.cacheDir, "temp_ejecucion_${System.currentTimeMillis()}.jpg")
+            tempFile = copia
             inputStream.use { input ->
-                tempFile.outputStream().use { output -> input.copyTo(output) }
+                copia.outputStream().use { output -> input.copyTo(output) }
             }
 
-            val requestFile = tempFile.asRequestBody("image/jpeg".toMediaTypeOrNull())
-            val filePart = MultipartBody.Part.createFormData("file", tempFile.name, requestFile)
+            val requestFile = copia.asRequestBody("image/jpeg".toMediaTypeOrNull())
+            val filePart = MultipartBody.Part.createFormData("file", copia.name, requestFile)
 
             val response = apiService.subirEvidenciaSubestacion(ejecucionServerId, filePart)
 
@@ -216,8 +278,12 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error del servidor al subir evidencia: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "❌ Exception subiendo evidencia", e)
             Result.failure(e)
+        } finally {
+            // Auditoría H-33: la copia temporal ya no sirve, se haya subido o no.
+            tempFile?.delete()
         }
     }
 
@@ -235,7 +301,7 @@ class SubestacionRepositoryImpl @Inject constructor(
     private suspend fun sincronizarObservacionesFrecuentes() {
         try {
             val mapa = mutableMapOf<String, List<String>>()
-            for (disciplina in com.example.testusoandroidstudio_1_usochicamocha.domain.model.DISCIPLINAS_CON_CAPTURA) {
+            for (disciplina in com.example.testusoandroidstudio_1_usochicamocha.domain.model.DisciplinasVigentes.actual.filter { it.capturaMovil }.map { it.codigo }) {
                 val r = apiService.getObservacionesFrecuentes(disciplina)
                 val body = r.body()
                 if (!r.isSuccessful || body == null) {
@@ -246,13 +312,45 @@ class SubestacionRepositoryImpl @Inject constructor(
             }
             dataStore.edit { it[KEY_OBS_FRECUENTES] = gson.toJson(mapa) }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.w(TAG, "No se pudieron actualizar las observaciones frecuentes", e)
         }
     }
 
-    override fun getObservacionesFrecuentes(): Flow<Map<String, List<String>>> =
+    override fun getObservacionesFrecuentes(): Flow<Map<String, List<String>>> = mapaGuardado(KEY_OBS_FRECUENTES)
+
+    /**
+     * Sugerencias de «¿Otro componente crítico?» (backend V61), solo de las disciplinas que lo preguntan.
+     * Como las observaciones: si falla (sin red, backend anterior a V61) se conserva lo último guardado.
+     */
+    private suspend fun sincronizarCriticosFrecuentes() {
+        try {
+            val mapa = mutableMapOf<String, List<String>>()
+            for (disciplina in com.example.testusoandroidstudio_1_usochicamocha.domain.model.DisciplinasVigentes.actual
+                .filter { it.capturaMovil && it.usaCriticos }.map { it.codigo }) {
+                val r = apiService.getCriticosFrecuentes(disciplina)
+                val body = r.body()
+                if (!r.isSuccessful || body == null) {
+                    Log.w(TAG, "Críticos frecuentes de $disciplina no disponibles: ${r.code()}")
+                    return
+                }
+                mapa[disciplina] = body.filter { it.isNotBlank() }
+            }
+            dataStore.edit { it[KEY_CRITICOS_FRECUENTES] = gson.toJson(mapa) }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "No se pudieron actualizar los críticos frecuentes", e)
+        }
+    }
+
+    override fun getCriticosFrecuentes(): Flow<Map<String, List<String>>> = mapaGuardado(KEY_CRITICOS_FRECUENTES)
+
+    override fun getRepuestosOtroEnCola(): Flow<Map<String, List<String>>> =
+        ejecucionDao.repuestosEnColaFlow().map { com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.repuestosOtroEnCola(it) }
+
+    private fun mapaGuardado(clave: androidx.datastore.preferences.core.Preferences.Key<String>): Flow<Map<String, List<String>>> =
         dataStore.data.map { prefs ->
-            prefs[KEY_OBS_FRECUENTES]?.let {
+            prefs[clave]?.let {
                 runCatching { gson.fromJson<Map<String, List<String>>>(it, tipoMapa) }.getOrNull()
             } ?: emptyMap()
         }
@@ -261,8 +359,108 @@ class SubestacionRepositoryImpl @Inject constructor(
         return actividadCacheDao.getAllFlow().map { entities -> entities.map { it.toDomain() } }
     }
 
+    /** Conjuntos y elementos, cada conjunto con lo que tiene adentro (en su orden). */
     override fun getItemsIntervenidosCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido>> =
-        itemIntervenidoCacheDao.getAllFlow().map { lista -> lista.map { it.toDomain() } }
+        combine(itemIntervenidoCacheDao.getAllFlow(), conjuntoElementoCacheDao.getAllFlow()) { items, contenido ->
+            val porConjunto = contenido.groupBy { it.conjuntoId }
+            items.map { item ->
+                val base = item.toDomain()
+                if (base.tipo != com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido.CONJUNTO) base
+                else porConjunto[item.id].orEmpty().sortedBy { it.orden }.map {
+                    com.example.testusoandroidstudio_1_usochicamocha.domain.model.ElementoDeConjunto(
+                        it.elementoId, it.nombre, it.pideDetalle,
+                        com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.repuestosDeCache(it.repuestosJson),
+                        vidaCompletoMeses = it.vidaCompletoMeses, vidaCompletoHoras = it.vidaCompletoHoras,
+                        medidas = com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.medidasDeCache(it.medidasJson),
+                        destino = it.destino, pasoPropio = it.pasoPropio, listaRepuestosId = it.listaRepuestosId,
+                        listaRepuestosNombre = it.listaRepuestosNombre, piezaUnica = it.piezaUnica,
+                        // 0 = propia del conjunto (Room 72); las demás vienen de un tipo de equipo (backend V74).
+                        tipoEquipoId = it.tipoEquipoId.takeIf { t -> t != 0L }, tipoComponenteId = it.tipoComponenteId,
+                        equipoId = it.equipoId.takeIf { e -> e != 0L }
+                    )
+                }.let { filas ->
+                    // elementos = las propias (lo de siempre); filas = todas, para armar lo de cada equipo.
+                    base.copy(elementos = filas.filter { it.delConjunto },
+                        filas = filas.takeIf { f -> f.any { !it.delConjunto } }.orEmpty())
+                }
+            }
+        }
+
+    /** Equipos de cada estación guardados en el teléfono (para «¿Cuál motor?» sin señal). */
+    override fun getEquiposCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo>> =
+        // La última lectura de horas también sale de las visitas guardadas en el teléfono (en cola o ya enviadas).
+        kotlinx.coroutines.flow.combine(equipoCacheDao.getAllFlow(), ejecucionDao.lecturasHorasFlow()) { filas, visitas ->
+            com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.conLecturasLocales(filas.map { it.toDomain() }, visitas)
+        }
+
+    /**
+     * Equipos de las disciplinas que los usan y se registran desde el móvil. No es crítico: si falla
+     * (sin red, backend anterior a V55) se conserva lo último guardado. Si alguna disciplina falla no se
+     * reemplaza nada, para no borrar los equipos de las otras.
+     */
+    private suspend fun sincronizarEquipos() {
+        try {
+            val disciplinas = disciplinaCacheDao.getAllFlow().first().filter { it.usaEquipos && it.capturaMovil }
+            val todos = mutableMapOf<Long, com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity>()
+            for (d in disciplinas) {
+                val r = apiService.getEquiposSubestacion(d.codigo)
+                val body = r.body()
+                if (!r.isSuccessful || body == null) {
+                    Log.w(TAG, "Equipos de ${d.codigo} no disponibles: ${r.code()}")
+                    return
+                }
+                // Un equipo compartido (motor en Eléctrico y Electromecánico) llega en las dos: va una vez.
+                body.filter { it.activo != false }.forEach { todos[it.id] = it.toEntity() }
+            }
+            equipoCacheDao.reemplazar(todos.values.toList())
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "No se pudieron actualizar los equipos", e)
+        }
+    }
+
+    /** Motivos de retraso activos guardados en el teléfono, por orden. */
+    override fun getMotivosRetrasoCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.MotivoRetraso>> =
+        motivoRetrasoCacheDao.getAllFlow().map { filas -> filas.map { it.toDomain() } }
+
+    /**
+     * Motivos de «¿Por qué no se hizo a tiempo?». No es crítico: si falla (sin red, backend sin el catálogo)
+     * se conservan los últimos guardados y la pantalla igual ofrece «Otro motivo».
+     */
+    private suspend fun sincronizarMotivosRetraso() {
+        try {
+            val r = apiService.getMotivosRetrasoSubestacion()
+            val body = r.body()
+            if (r.isSuccessful && body != null) {
+                motivoRetrasoCacheDao.reemplazar(body.mapNotNull { it.toEntity() })
+            } else {
+                Log.w(TAG, "Motivos de retraso no disponibles: ${r.code()}")
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "No se pudieron actualizar los motivos de retraso", e)
+        }
+    }
+
+    /**
+     * Disciplinas y lo que hace cada una. Si falla (sin red, backend anterior a V53) se conservan las
+     * últimas guardadas: sin ellas la app no sabría qué disciplinas registrar.
+     */
+    private suspend fun sincronizarDisciplinas() {
+        try {
+            val r = apiService.getDisciplinasSubestacion()
+            val body = r.body()
+            if (r.isSuccessful && body != null) {
+                val filas = body.mapNotNull { it.toEntity() }
+                if (filas.isNotEmpty()) disciplinaCacheDao.clearAndInsert(filas)
+            } else {
+                Log.w(TAG, "Disciplinas no disponibles: ${r.code()}")
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "No se pudieron actualizar las disciplinas", e)
+        }
+    }
 
     /**
      * Conjuntos y elementos de «¿Qué se intervino?». No es crítico: si falla (sin red, backend sin
@@ -276,6 +474,8 @@ class SubestacionRepositoryImpl @Inject constructor(
             val tipoElemento = com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido.ELEMENTO
             if (conjuntos.isSuccessful && conjuntos.body() != null) {
                 itemIntervenidoCacheDao.reemplazar(tipoConjunto, conjuntos.body()!!.map { it.toEntity(tipoConjunto) })
+                // Lo que tiene adentro cada conjunto; un backend anterior a V54 no lo manda y queda vacío.
+                conjuntoElementoCacheDao.reemplazar(conjuntos.body()!!.flatMap { it.elementosCache() })
             } else {
                 Log.w(TAG, "Conjuntos no disponibles: ${conjuntos.code()}")
             }
@@ -285,6 +485,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Log.w(TAG, "Elementos no disponibles: ${elementos.code()}")
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.w(TAG, "No se pudieron actualizar conjuntos y elementos", e)
         }
     }
@@ -307,12 +508,20 @@ class SubestacionRepositoryImpl @Inject constructor(
         val response = apiService.getOrdenesAsignadas()
         if (usuarioId != null && response.isSuccessful && response.body() != null) {
             val enCola = ejecucionDao.ordenesEnCola().toSet()
-            ordenAsignadaCacheDao.reemplazar(usuarioId, response.body()!!.map { it.toCache(usuarioId) }, enCola)
+            // Una orden sin disciplina es un error del servidor: se descarta (con aviso) en vez de suponerla Civil.
+            val ordenes = response.body()!!.mapNotNull { dto ->
+                if (dto.orden.disciplina.isNullOrBlank()) {
+                    Log.w(TAG, "Orden ${dto.orden.id} sin disciplina: se descarta")
+                    null
+                } else dto.toCache(usuarioId)
+            }
+            ordenAsignadaCacheDao.reemplazar(usuarioId, ordenes, enCola)
             Result.success(Unit)
         } else {
             Result.failure(Exception("No se pudieron traer las órdenes de trabajo: ${response.code()}"))
         }
     } catch (e: Exception) {
+        if (e is CancellationException) throw e
         Log.w(TAG, "Órdenes de trabajo sin actualizar (sin red?): ${e.message}")
         Result.failure(e)
     }
@@ -336,11 +545,13 @@ class SubestacionRepositoryImpl @Inject constructor(
             motivoDevolucion = motivoDevolucion,
             fotosHallazgo = evidenciasHallazgo.orEmpty().joinToString("\n") { it.rutaArchivo },
             paraCualquiera = orden.paraCualquiera == true,
-            disciplina = orden.disciplina ?: "CIVIL"
+            disciplina = orden.disciplina!!,
+            dondeProblemaJson = com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.dondeProblemaACache(dondeProblema)
         )
 
     override suspend fun sincronizarCatalogos(): Result<Unit> {
         return try {
+            sincronizarDisciplinas()
             val estacionesResponse = apiService.getEstacionesSubestacion()
             // Todas las disciplinas con captura móvil: el wizard filtra por la que elija el técnico.
             val actividadesResponse = apiService.getActividadesSubestacion()
@@ -352,16 +563,20 @@ class SubestacionRepositoryImpl @Inject constructor(
             }
 
             if (actividadesResponse.isSuccessful && actividadesResponse.body() != null) {
-                actividadCacheDao.clearAndInsert(actividadesResponse.body()!!.map { it.toEntity() })
+                actividadCacheDao.clearAndInsert(actividadesResponse.body()!!.mapNotNull { it.toEntity() })
             } else {
                 return Result.failure(Exception("Error al obtener actividades: ${actividadesResponse.code()}"))
             }
 
             sincronizarObservacionesFrecuentes()
+            sincronizarCriticosFrecuentes()
             sincronizarItemsIntervenidos()
+            sincronizarEquipos()
+            sincronizarMotivosRetraso()
 
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "❌ Exception sincronizando catálogos de subestaciones", e)
             Result.failure(e)
         }
@@ -378,6 +593,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al obtener programación: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -391,6 +607,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al obtener cumplimiento: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -404,6 +621,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al obtener cumplimiento: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -435,6 +653,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al obtener el detalle de la ejecución: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -448,6 +667,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 else -> Result.failure(Exception("Error al buscar la ejecución de la cita: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -469,7 +689,15 @@ class SubestacionRepositoryImpl @Inject constructor(
                 conjuntoIds = edicion.conjuntoIds,
                 elementoIds = edicion.elementoIds,
                 conjuntoOtro = edicion.conjuntoOtro,
-                elementoOtro = edicion.elementoOtro
+                elementoOtro = edicion.elementoOtro,
+                elementosMarcados = edicion.elementosMarcados?.map { it.toDto() },
+                elementosOtros = edicion.elementosOtros?.map { it.toDto() },
+                repuestos = edicion.repuestos?.map { it.toDto() },
+                lecturasHoras = edicion.lecturasHoras?.map { it.toDto() },
+                motivoRetrasoId = edicion.motivoRetrasoId,
+                motivoRetrasoDetalle = edicion.motivoRetrasoDetalle,
+                criticoOtro = edicion.criticoOtro,
+                version = edicion.version
             )
             val response = apiService.editarEjecucionSubestacion(id, request)
             if (response.isSuccessful && response.body() != null) {
@@ -485,6 +713,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 )
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -508,6 +737,33 @@ class SubestacionRepositoryImpl @Inject constructor(
             }
     }
 
+    override fun getCumplimientoSinMesFlow(anio: Int): Flow<List<CitaProgramada>> {
+        return cumplimientoCacheDao.getSinMesFlow(anio)
+            .combine(ejecucionDao.getConCitaFlow()) { entities, locales ->
+                marcarRegistrosLocales(entities.map { it.toDomain() }, locales)
+            }
+    }
+
+    /**
+     * Las citas sin mes (backend V62) se piden aparte, con incluirSinMes: los móviles anteriores no las reciben.
+     * Un backend anterior a V62 responde vacío y el caché queda sin ellas.
+     */
+    override suspend fun sincronizarCumplimientoSinMes(anio: Int): Result<Unit> {
+        return try {
+            val response = apiService.getCumplimientoSubestacion(anio = anio, mes = null, incluirSinMes = true)
+            if (response.isSuccessful && response.body() != null) {
+                cumplimientoCacheDao.reemplazarSinMes(anio, response.body()!!.filter { it.mes == null }.map { it.toEntity() })
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception("Error al sincronizar las citas sin mes: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.e(TAG, "❌ Exception sincronizando citas sin mes $anio", e)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun sincronizarCumplimientoMes(anio: Int, mes: Int): Result<Unit> {
         return try {
             val response = apiService.getCumplimientoSubestacion(anio = anio, mes = mes)
@@ -518,6 +774,7 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al sincronizar cumplimiento: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "❌ Exception sincronizando cumplimiento $anio-$mes", e)
             Result.failure(e)
         }
@@ -532,8 +789,25 @@ class SubestacionRepositoryImpl @Inject constructor(
             val result = sincronizarCumplimientoMes(anio, mes)
             if (result.isFailure) return result
         }
+        // Las sin mes no invalidan la descarga: con un backend anterior a V62 simplemente no hay.
+        sincronizarCumplimientoSinMes(anio)
+        // El Home solo vuelve a bajar los 12 meses cuando esta marca envejece (ver SincronizarCumplimientoAnioUseCase).
+        try {
+            dataStore.edit { it[keyCumplimientoCompleto(anio)] = System.currentTimeMillis() }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "No se pudo guardar la hora de la descarga del cumplimiento $anio", e)
+        }
         return Result.success(Unit)
     }
+
+    override suspend fun ultimaDescargaCumplimientoAnio(anio: Int): Long? =
+        try {
+            dataStore.data.first()[keyCumplimientoCompleto(anio)]
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            null
+        }
 
     // --- Ejecuciones NO programadas cacheadas (offline-first: pestaña "Realizadas" de Pendientes) ---
 
@@ -577,6 +851,7 @@ class SubestacionRepositoryImpl @Inject constructor(
             ejecucionNoProgramadaCacheDao.reemplazarAnio(anio, entidades)
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "❌ Exception sincronizando ejecuciones no programadas $anio", e)
             Result.failure(e)
         }
@@ -598,8 +873,20 @@ class SubestacionRepositoryImpl @Inject constructor(
                 Result.failure(Exception("Error al obtener el detalle de la ejecución: ${response.code()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "❌ Exception sincronizando detalle de ejecución $id", e)
             Result.failure(e)
         }
     }
 }
+
+/** Texto del aviso que muestra la Cola cuando la visita se guardó sin cumplir la cita. */
+internal const val AVISO_CITA_NO_ENLAZADA =
+    "Se guardó como visita no programada: la cita ya estaba registrada por otra persona o no coincidía."
+
+/**
+ * Auditoría S-04: se envió con cita pero el servidor no la enlazó (una cita = una visita; si otro la
+ * registró antes, esta se guarda igual, sin cita). Sin aviso el técnico creía haber cumplido la cita.
+ */
+internal fun avisoCitaNoEnlazada(programacionEnviada: Long?, ordenId: Long?, programacionGuardada: Long?): String? =
+    if (programacionEnviada != null && ordenId == null && programacionGuardada == null) AVISO_CITA_NO_ENLAZADA else null

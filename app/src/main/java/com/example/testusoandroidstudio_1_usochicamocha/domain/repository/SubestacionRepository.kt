@@ -34,6 +34,18 @@ interface SubestacionRepository {
     /** El técnico decide no reponer las fotos perdidas: salen de la cola. */
     suspend fun descartarFotosPerdidas(ejecucionUuid: String)
 
+    /** Cuántos registros rechazados esperan al técnico en la Cola. */
+    fun contarRechazados(): Flow<Int>
+
+    /** «Reintentar» un registro que el servidor rechazó: vuelve a la cola normal. */
+    suspend fun reintentarRechazado(ejecucionUuid: String)
+
+    /** «Descartar» un registro que no se envió: borrado lógico, ya no se envía ni se muestra. */
+    suspend fun descartarEjecucion(ejecucionUuid: String)
+
+    /** Quita el aviso «se guardó sin la cita» de una visita ya enviada. */
+    suspend fun quitarAvisoCita(ejecucionUuid: String)
+
     /** Estado de envío del registro local (null si no existe): alimenta la confirmación de captura. */
     fun observarEjecucionLocal(uuidCliente: String): Flow<Ejecucion?>
     suspend fun syncEjecucion(ejecucion: Ejecucion): Result<Unit>
@@ -46,9 +58,18 @@ interface SubestacionRepository {
     fun getActividadesCache(): Flow<List<ActividadCatalogo>>
     /** Conjuntos y elementos de «¿Qué se intervino?» (Eléctrico), de todas las disciplinas. */
     fun getItemsIntervenidosCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemIntervenido>>
+
+    /** Equipos de cada estación guardados en el teléfono (Motor 3…), con su última lectura de horas. */
+    fun getEquiposCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.EquipoCatalogo>>
+    /** Motivos de retraso de una cita vencida guardados en el teléfono (solo activos, por orden). */
+    fun getMotivosRetrasoCache(): Flow<List<com.example.testusoandroidstudio_1_usochicamocha.domain.model.MotivoRetraso>>
     suspend fun sincronizarCatalogos(): Result<Unit>
     /** Top de observaciones por disciplina y tipo de actividad (clave: "ELECTRICO:INSPECCION", ver [claveObsFrecuentes]), del último sync. */
     fun getObservacionesFrecuentes(): Flow<Map<String, List<String>>>
+    /** Componentes críticos escritos más usados, por código de disciplina, del último sync. */
+    fun getCriticosFrecuentes(): Flow<Map<String, List<String>>>
+    /** Repuestos escritos con «Otro» en las visitas que siguen en cola, por parte («conjuntoId:elementoId»). */
+    fun getRepuestosOtroEnCola(): Flow<Map<String, List<String>>>
 
     // --- Consultas online (usadas hoy solo por el wizard de captura — CapturaViewModel;
     //     necesitan estar "al día" al momento de capturar, así que se dejan online-first) ---
@@ -77,8 +98,17 @@ interface SubestacionRepository {
     /** Refresca el caché de un mes puntual desde el backend (best-effort, no bloquea la UI). */
     suspend fun sincronizarCumplimientoMes(anio: Int, mes: Int): Result<Unit>
 
+    /** Citas sin mes de un año (backend V62), del caché: «cuando se pueda». */
+    fun getCumplimientoSinMesFlow(anio: Int): Flow<List<CitaProgramada>>
+
+    /** Baja las citas sin mes del año (backend V62) y reemplaza las del caché. */
+    suspend fun sincronizarCumplimientoSinMes(anio: Int): Result<Unit>
+
     /** Refresca el caché de los 12 meses del año (usado por Pendientes/Home y el sync periódico). */
     suspend fun sincronizarCumplimientoDelAnio(anio: Int): Result<Unit>
+
+    /** Cuándo terminó bien la última descarga de los 12 meses de [anio] (epoch ms); null = nunca. */
+    suspend fun ultimaDescargaCumplimientoAnio(anio: Int): Long?
 
     // --- Ejecuciones NO programadas cacheadas (offline-first: pestaña "Realizadas" de Pendientes) ---
 
@@ -111,3 +141,6 @@ interface SubestacionRepository {
 
 /** Clave del mapa de observaciones frecuentes: cada disciplina tiene las suyas. */
 fun claveObsFrecuentes(disciplina: String, tipoActividad: String): String = "$disciplina:$tipoActividad"
+
+/** Clave de una parte (conjunto y elemento) en los repuestos escritos con «Otro» que siguen en cola. */
+fun claveParteRepuesto(conjuntoId: Long, elementoId: Long): String = "$conjuntoId:$elementoId"

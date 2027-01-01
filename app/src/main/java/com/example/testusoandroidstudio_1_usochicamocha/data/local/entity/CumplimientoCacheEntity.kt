@@ -12,12 +12,15 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.model.CitaProgram
  *
  * Una fila por `programacionId` (igual que el backend), con año/mes/estación/actividad para
  * poder filtrar en el DAO como antes se filtraba en memoria.
+ *
+ * Room 67 (backend V62): `mes` null = cita sin mes, «cuando se pueda» hasta el 31/12 de su año
+ * ([plazo], ISO). No cuenta en el cumplimiento ni pide motivo de retraso.
  */
 @Entity(tableName = "mant_cumplimiento_cache")
 data class CumplimientoCacheEntity(
     @PrimaryKey val programacionId: Long,
     val anio: Int,
-    val mes: Int,
+    val mes: Int?,
     val estacionId: Long,
     val estacionNombre: String,
     val estacionTipo: String,
@@ -25,7 +28,11 @@ data class CumplimientoCacheEntity(
     val actividadNombre: String,
     val disciplina: String,
     val ejecutado: Int,
-    val cumple: Boolean
+    val cumple: Boolean,
+    /** Hasta cuándo se puede hacer (ISO); solo lo usan las citas sin mes. */
+    val plazo: String? = null,
+    /** Semana del mes en que está programada, 1 a 4 (backend V76, Room 73); null = sin semana. */
+    val semana: Int? = null
 )
 
 fun CumplimientoCacheEntity.toDomain(): CitaProgramada {
@@ -40,6 +47,7 @@ fun CumplimientoCacheEntity.toDomain(): CitaProgramada {
         actividadNombre = actividadNombre,
         ejecutado = ejecutado,
         cumple = cumple,
-        disciplina = disciplina
+        disciplina = disciplina,
+        semana = semana
     )
 }

@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.motocicleta
 
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.RechazoServidorAviso
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.oilchange.CambioSinCantidadAviso
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
@@ -119,7 +120,9 @@ fun MotoHubScreen(
             PendingInspeccionesCard(
                 pendingList = uiState.pendingInspecciones,
                 isSyncing = uiState.isSyncingPending,
-                onSyncClicked = { viewModel.onSyncPendingClicked() }
+                onSyncClicked = { viewModel.onSyncPendingClicked() },
+                onReintentar = { viewModel.onReintentarInspeccion(it) },
+                onEliminar = { viewModel.onEliminarInspeccionRechazada(it) }
             )
 
             // Sección 2.5: Cambios de Aceite Pendientes
@@ -127,7 +130,8 @@ fun MotoHubScreen(
                 pendingOilChanges = uiState.pendingOilChanges,
                 isSyncing = uiState.isSyncingOilChanges,
                 onSyncClicked = { viewModel.onSyncOilChangesClicked() },
-                onDeleteOilChange = { viewModel.onDeletePendingOilChange(it) }
+                onDeleteOilChange = { viewModel.onDeletePendingOilChange(it) },
+                onReintentarOilChange = { viewModel.onReintentarOilChange(it) }
             )
 
             // Sección 3: Sincronización de Datos (2 botones)
@@ -187,7 +191,9 @@ fun MotoHubScreen(
 fun PendingInspeccionesCard(
     pendingList: List<InspeccionMotoPendiente>,
     isSyncing: Boolean,
-    onSyncClicked: () -> Unit
+    onSyncClicked: () -> Unit,
+    onReintentar: (String) -> Unit = {},
+    onEliminar: (String) -> Unit = {}
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -216,7 +222,11 @@ fun PendingInspeccionesCard(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     pendingList.forEach { inspeccion ->
-                        PendingInspeccionItem(inspeccion)
+                        PendingInspeccionItem(
+                            inspeccion,
+                            onReintentar = { onReintentar(inspeccion.uuid) },
+                            onEliminar = { onEliminar(inspeccion.uuid) }
+                        )
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
@@ -226,7 +236,11 @@ fun PendingInspeccionesCard(
 }
 
 @Composable
-fun PendingInspeccionItem(inspeccion: InspeccionMotoPendiente) {
+fun PendingInspeccionItem(
+    inspeccion: InspeccionMotoPendiente,
+    onReintentar: () -> Unit = {},
+    onEliminar: () -> Unit = {}
+) {
     val sdf = SimpleDateFormat("HH:mm - dd/MM/yyyy", Locale.getDefault())
     val formattedDate = sdf.format(Date(inspeccion.timestamp))
 
@@ -240,14 +254,23 @@ fun PendingInspeccionItem(inspeccion: InspeccionMotoPendiente) {
             Text(formattedDate, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
         }
         Text("Tipo: ${inspeccion.tipoVehiculo}", style = MaterialTheme.typography.bodyMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Estado: ", style = MaterialTheme.typography.bodySmall)
-            Text(
-                "Pendiente 🔄",
-                color = Color(0xFFFFA000),
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.bodySmall
+        if (inspeccion.rechazado) {
+            RechazoServidorAviso(
+                motivo = inspeccion.errorServidor,
+                que = "la inspección de ${inspeccion.placaVehiculo}",
+                onReintentar = onReintentar,
+                onEliminar = onEliminar
             )
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Estado: ", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Pendiente 🔄",
+                    color = Color(0xFFFFA000),
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
     }
 }
@@ -257,7 +280,8 @@ fun PendingOilChangesCard(
     pendingOilChanges: List<com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.MotoOilChangeEntity>,
     isSyncing: Boolean,
     onSyncClicked: () -> Unit,
-    onDeleteOilChange: (Int) -> Unit = {}
+    onDeleteOilChange: (Int) -> Unit = {},
+    onReintentarOilChange: (Int) -> Unit = {}
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -296,7 +320,11 @@ fun PendingOilChangesCard(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     pendingOilChanges.forEach { oilChange ->
-                        PendingOilChangeItem(oilChange, onDelete = { onDeleteOilChange(oilChange.localId) })
+                        PendingOilChangeItem(
+                            oilChange,
+                            onDelete = { onDeleteOilChange(oilChange.localId) },
+                            onReintentar = { onReintentarOilChange(oilChange.localId) }
+                        )
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
@@ -308,7 +336,8 @@ fun PendingOilChangesCard(
 @Composable
 fun PendingOilChangeItem(
     oilChange: com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.MotoOilChangeEntity,
-    onDelete: () -> Unit = {}
+    onDelete: () -> Unit = {},
+    onReintentar: () -> Unit = {}
 ) {
     val sdf = SimpleDateFormat("HH:mm - dd/MM/yyyy", Locale.getDefault())
     val formattedDate = sdf.format(Date(oilChange.timestamp))
@@ -325,6 +354,13 @@ fun PendingOilChangeItem(
         Text("Marca: ${oilChange.oilBrandName}", style = MaterialTheme.typography.bodyMedium)
         if (oilChange.quantity == null) {
             CambioSinCantidadAviso(placa = oilChange.placa, onDelete = onDelete)
+        } else if (oilChange.rechazado) {
+            RechazoServidorAviso(
+                motivo = oilChange.errorServidor,
+                que = "el cambio de aceite de ${oilChange.placa}",
+                onReintentar = onReintentar,
+                onEliminar = onDelete
+            )
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Estado: ", style = MaterialTheme.typography.bodySmall)

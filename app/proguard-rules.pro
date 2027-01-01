@@ -1,21 +1,24 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# Reglas de R8 para el release (minify activado).
 #
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Código propio: no se quita ni se renombra. Los DTO viajan con Gson y Moshi por reflexión,
+# Room guarda JSON de clases propias (presiones de llantas, elementos marcados, medidas…) y
+# varios enums se leen por nombre; renombrar cualquiera de ellos rompe la app sin error de
+# compilación. R8 sigue reduciendo y ofuscando las librerías.
+-keep class com.example.testusoandroidstudio_1_usochicamocha.** { *; }
+-keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*, Exceptions
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Retrofit 2.9 con funciones suspend en modo completo de R8 (versiones nuevas ya lo traen).
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Gson: TypeToken con genéricos (List<…>) necesita su firma.
+-keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
+-keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Moshi (KotlinJsonAdapterFactory) lee los metadatos de Kotlin.
+-keep class kotlin.Metadata { *; }
+
+# Trazas de error legibles en los reportes de fallos.
+-keepattributes SourceFile, LineNumberTable
+-renamesourcefileattribute SourceFile

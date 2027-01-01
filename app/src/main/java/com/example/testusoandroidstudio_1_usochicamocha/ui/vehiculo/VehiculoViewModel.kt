@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.vehiculo
 
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.mensajeParaUsuario
 import android.annotation.SuppressLint
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -18,6 +19,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.domain.repository.Llanta
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.llantas.PresionLlantasState
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.LocalSyncCoordinator
 import com.example.testusoandroidstudio_1_usochicamocha.domain.usecase.vehiculo.SaveVehiculoInspectionUseCase
+import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.inspection.incrementoKm
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -411,7 +413,7 @@ class VehiculoViewModel @Inject constructor(
     fun onKilometrajeBlur() {
         val km = _uiState.value.kilometraje.toIntOrNull() ?: return
         val kmMin = _uiState.value.kilometrajeMinimo
-        val diff = km - kmMin
+        val diff = incrementoKm(km, kmMin)
         if (km <= 0) return
 
         when {
@@ -639,7 +641,6 @@ class VehiculoViewModel @Inject constructor(
                 s.conscienteResponsabilidad.isNotBlank() &&
                 s.aprobadoRuta.isNotBlank() &&
                 s.responsableInspeccion.isNotBlank() &&
-                s.presionLlantas.completa &&
                 s.documentosVencidos.isEmpty()
         _uiState.update { it.copy(isSaveButtonEnabled = valid) }
     }
@@ -649,7 +650,7 @@ class VehiculoViewModel @Inject constructor(
         val s = _uiState.value
         val km = s.kilometraje.toIntOrNull() ?: 0
         val kmMin = s.kilometrajeMinimo
-        val diff = km - kmMin
+        val diff = incrementoKm(km, kmMin)
 
         // Alerta ROJA: km menor al registrado (BLOQUEANTE)
         if (km > 0 && diff < 0) {
@@ -772,7 +773,7 @@ class VehiculoViewModel @Inject constructor(
                     LocalSyncCoordinator.SyncTrigger.ManualSync(LocalSyncCoordinator.SyncType.VEHICLES_DOCUMENTS)
                 )
             } else {
-                val errorMsg = result.exceptionOrNull()?.message ?: "Error al actualizar. Intenta de nuevo."
+                val errorMsg = mensajeParaUsuario(result.exceptionOrNull(), "Error al actualizar. Intenta de nuevo.")
                 _uiState.update { it.copy(isSyncing = false, syncMessage = errorMsg, vehicleSyncError = errorMsg) }
             }
         }

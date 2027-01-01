@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,15 +97,17 @@ object SubestacionShapes {
 /** Jerarquía tipográfica 1:1 con los `font:` inline del mock (peso/tamaño/color). */
 object SubestacionType {
     @Composable
-    fun ScreenTitle(text: String, modifier: Modifier = Modifier) = Text(
+    fun ScreenTitle(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) = Text(
         text, modifier = modifier, color = SubestacionColors.TextPrimary,
-        fontWeight = FontWeight.ExtraBold, fontSize = 19.sp
+        fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, lineHeight = 23.sp,
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis
     )
 
     @Composable
-    fun ScreenSubtitle(text: String, modifier: Modifier = Modifier) = Text(
+    fun ScreenSubtitle(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) = Text(
         text, modifier = modifier, color = SubestacionColors.TextTertiary,
-        fontWeight = FontWeight.Medium, fontSize = 11.5.sp
+        fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 15.sp,
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis
     )
 
     /** Etiqueta de sección tipo "FECHA DE EJECUCIÓN" / "TIPO DE ACTIVIDAD". */
@@ -215,4 +218,28 @@ fun Modifier.dashedBorder(
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashLength.toPx(), gapLength.toPx()), 0f)
         )
     )
+}
+
+/**
+ * Colores de una disciplina: [fondo] y [texto] de su píldora, [suave] detrás del ícono de sus conjuntos.
+ * Salen de su lugar en la lista del backend (`mant_disciplina.orden`), no de su código: la primera va
+ * en gris, la segunda en ámbar, la tercera en azul, y así.
+ */
+data class ColoresDisciplina(val fondo: Color, val texto: Color, val suave: Color)
+
+private val PALETA_DISCIPLINAS = listOf(
+    ColoresDisciplina(SubestacionColors.ChipBg, SubestacionColors.TextTertiary, SubestacionColors.ChipBg),
+    ColoresDisciplina(SubestacionColors.AmberBg, SubestacionColors.Amber, Color(0xFFFDF3D8)),
+    ColoresDisciplina(Color(0xFFE8F1FB), Color(0xFF1F5FAE), Color(0xFFE3EEFA)),
+    ColoresDisciplina(SubestacionColors.GreenBg, SubestacionColors.Green, SubestacionColors.GreenBg)
+)
+
+/** Posición de la disciplina en [codigos] (ya en su orden); -1 si no está (va en gris). */
+internal fun indiceColorDisciplina(codigo: String, codigos: List<String>): Int = codigos.indexOf(codigo)
+
+fun coloresDisciplina(codigo: String): ColoresDisciplina {
+    val i = indiceColorDisciplina(
+        codigo, com.example.testusoandroidstudio_1_usochicamocha.domain.model.DisciplinasVigentes.actual.map { it.codigo }
+    )
+    return if (i < 0) PALETA_DISCIPLINAS[0] else PALETA_DISCIPLINAS[i % PALETA_DISCIPLINAS.size]
 }

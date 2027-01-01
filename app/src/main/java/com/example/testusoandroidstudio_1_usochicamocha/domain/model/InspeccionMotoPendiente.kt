@@ -41,5 +41,8 @@ data class InspeccionMotoPendiente(
     val isSyncing: Boolean = false,
 
     /** Presión por llanta en JSON (ver PresionLlantasJson); "" = sin lecturas. */
-    val presionesLlantasJson: String = ""
+    val presionesLlantasJson: String = "",
+    /** El servidor rechazó la inspección: no se reintenta sola; [errorServidor] dice por qué. */
+    val rechazado: Boolean = false,
+    val errorServidor: String? = null
 )

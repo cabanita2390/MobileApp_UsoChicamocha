@@ -50,7 +50,8 @@ class SyncPendingImagesUseCase @Inject constructor(
             val imagesToProcess = mutableListOf<ImageForSync>()
             for (image in pendingImages) {
                 try {
-                    formRepository.markImageAsSyncing(image.localId)
+                    // 0 filas = otro worker la tomó entre la consulta y aquí: se salta.
+                    if (!formRepository.markImageAsSyncing(image.localId)) continue
                     imagesToProcess.add(image)
                     Log.d("SyncPendingImagesUC", "Imagen ${image.localId} marcada como syncing")
                 } catch (e: Exception) {

@@ -1,5 +1,7 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.repository
 
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.motivoRechazoServidor
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.esRechazoPermanente
 import android.util.Log
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.VehiculoOilChangeDao
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.VehiculoOilChangeEntity
@@ -17,6 +19,8 @@ class VehiculoOilChangeRepositoryImpl(
     companion object {
         private const val TAG = "VehiculoOilChangeRepo"
     }
+
+    override suspend fun reintentar(localId: Int) = dao.reintentar(localId)
 
     override suspend fun saveLocally(entity: VehiculoOilChangeEntity): Long {
         Log.d(TAG, "Saving oil change locally for plate: ${entity.placa}")
@@ -47,12 +51,18 @@ class VehiculoOilChangeRepositoryImpl(
                     quantity = item.quantity,
                     kmAtChange = item.kmAtChange,
                     intervalKm = item.intervalKm,
-                    airFilterChanged = item.airFilterChanged
+                    airFilterChanged = item.airFilterChanged,
+                    uuidCliente = item.uuidCliente.ifBlank { null }
                 )
                 val response = apiService.registerVehicleOilChange(request)
                 if (response.isSuccessful) {
                     dao.markAsSynced(item.localId)
                     Log.d(TAG, "✅ Oil change synced for ${item.placa}")
+                } else if (esRechazoPermanente(response.code())) {
+                    // Datos que el servidor no acepta: queda rechazado con el motivo y deja de reenviarse solo.
+                    dao.marcarRechazado(item.localId, motivoRechazoServidor(response.errorBody()?.string(), response.code()))
+                    Log.e(TAG, "⛔ Oil change ${item.localId} rechazado por el servidor (${response.code()})")
+                    hasError = true
                 } else {
                     dao.markAsNotSyncing(item.localId)
                     Log.e(TAG, "❌ Error syncing oil change ${item.localId}: ${response.code()}")

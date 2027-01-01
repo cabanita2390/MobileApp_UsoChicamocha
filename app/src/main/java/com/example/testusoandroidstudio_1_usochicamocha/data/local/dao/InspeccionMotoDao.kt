@@ -18,7 +18,7 @@ interface InspeccionMotoDao {
     fun getPendingInspecciones(): Flow<List<InspeccionMotoEntity>>
 
     /** Versión suspend para el SyncDataWorker */
-    @Query("SELECT * FROM pending_inspecciones_moto WHERE isSynced = 0 AND isSyncing = 0 AND (propietarioId IS NULL OR propietarioId = (SELECT usuarioId FROM sesion_actual WHERE id = 1)) ORDER BY timestamp ASC")
+    @Query("SELECT * FROM pending_inspecciones_moto WHERE isSynced = 0 AND isSyncing = 0 AND rechazado = 0 AND (propietarioId IS NULL OR propietarioId = (SELECT usuarioId FROM sesion_actual WHERE id = 1)) ORDER BY timestamp ASC")
     suspend fun getPendingInspeccionesList(): List<InspeccionMotoEntity>
 
     /**
@@ -43,4 +43,14 @@ interface InspeccionMotoDao {
     /** Limpia locks colgados (inspecciones que quedaron en isSyncing = 1 por crash) */
     @Query("UPDATE pending_inspecciones_moto SET isSyncing = 0 WHERE isSyncing = 1")
     suspend fun resetStuckSyncing()
+
+    /** El servidor la rechazó (4xx permanente): deja de reintentarse sola hasta que el usuario la reintente. */
+    @Query("UPDATE pending_inspecciones_moto SET isSyncing = 0, rechazado = 1, errorServidor = :motivo WHERE uuid = :uuid")
+    suspend fun marcarRechazada(uuid: String, motivo: String)
+
+    @Query("UPDATE pending_inspecciones_moto SET rechazado = 0, errorServidor = NULL WHERE uuid = :uuid AND isSynced = 0")
+    suspend fun reintentar(uuid: String)
+
+    @Query("DELETE FROM pending_inspecciones_moto WHERE uuid = :uuid AND isSynced = 0")
+    suspend fun eliminarPendiente(uuid: String)
 }

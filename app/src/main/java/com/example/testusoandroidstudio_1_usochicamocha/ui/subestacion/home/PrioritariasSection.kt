@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.OrdenAsignada
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.linea
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.EstadoPill
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionColors
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionShapes
@@ -80,6 +81,17 @@ private fun OrdenCard(orden: OrdenAsignada, onClick: () -> Unit) {
             orden.instrucciones, color = SubestacionColors.TextSecondary, fontWeight = FontWeight.SemiBold,
             fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
         )
+        if (orden.dondeProblema.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Dónde está el problema", color = SubestacionColors.TextTertiary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                orden.dondeProblema.forEach { p ->
+                    Text(
+                        p.linea(), color = SubestacionColors.TextPrimary, fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
         orden.motivoDevolucion?.let {
             Text(
                 "Devuelta: $it", color = SubestacionColors.Red, fontWeight = FontWeight.Bold, fontSize = 11.5.sp,

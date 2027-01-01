@@ -30,9 +30,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import com.example.testusoandroidstudio_1_usochicamocha.BuildConfig
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.Disciplina
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EdicionDetalle
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.usaIntervenido
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.usaRepuestos
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EjecucionDetalle
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.EvidenciaDetalle
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.ItemRef
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.MedidaDetalle
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.ESTADO_MALO
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.textoEstado
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.textoMedida
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStatusTopBar
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.L_ACT
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.L_MANT
@@ -42,6 +50,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDis
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreMes
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionColors
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionShapes
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionEncabezado
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionSyncIconButton
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionType
 
@@ -69,6 +78,7 @@ fun DetalleScreen(
     onNavigateToCola: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val disciplinas by com.example.testusoandroidstudio_1_usochicamocha.domain.model.DisciplinasVigentes.flujo.collectAsState()
 
     LaunchedEffect(ejecucionId) { viewModel.cargar(ejecucionId) }
 
@@ -84,23 +94,8 @@ fun DetalleScreen(
     Scaffold(
         containerColor = SubestacionColors.ScreenBackground,
         topBar = {
-            Column(Modifier.background(SubestacionColors.ScreenBackground).statusBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(20.dp, 18.dp, 20.dp, 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(SubestacionColors.PurpleSurface)
-                            .clickable(onClick = onNavigateBack),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás", tint = SubestacionColors.TextSecondary)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        SubestacionType.ScreenTitle("Detalle del registro")
-                        SubestacionType.ScreenSubtitle("Solo lectura")
-                    }
+            Column(Modifier.background(SubestacionColors.ScreenBackground)) {
+                SubestacionEncabezado(title = "Detalle del registro", subtitle = "Solo lectura", onBack = onNavigateBack) {
                     ConnectionStatusTopBar(isConnected = networkStatus)
                     SubestacionSyncIconButton(onClick = onNavigateToCola)
                 }
@@ -119,7 +114,7 @@ fun DetalleScreen(
                     uiState.error ?: "No se pudo cargar el detalle.",
                     onReintentar = { viewModel.cargar(ejecucionId) }
                 )
-                uiState.detalle != null -> DetalleContenido(uiState.detalle!!, networkStatus, onNavigateToEditar)
+                uiState.detalle != null -> DetalleContenido(uiState.detalle!!, disciplinas, networkStatus, onNavigateToEditar)
             }
         }
     }
@@ -144,7 +139,7 @@ private fun EstadoVacioDetalle(mensaje: String, onReintentar: (() -> Unit)? = nu
 }
 
 @Composable
-private fun DetalleContenido(d: EjecucionDetalle, networkStatus: Boolean, onNavigateToEditar: (Long, String) -> Unit) {
+private fun DetalleContenido(d: EjecucionDetalle, disciplinas: List<Disciplina>, networkStatus: Boolean, onNavigateToEditar: (Long, String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             EstadoBanner(
@@ -180,20 +175,61 @@ private fun DetalleContenido(d: EjecucionDetalle, networkStatus: Boolean, onNavi
                 )
                 // Mismo vocabulario que la web: Cronograma o Imprevisto.
                 FilaDetalle("Origen", if (d.esProgramada) "Cronograma · venía de una cita" else "Imprevisto · sin cita del cronograma")
+                d.textoMotivoRetraso?.let { FilaDetalle("Motivo del retraso", it) }
                 // "No programado" ya lo dice el Origen; solo se muestra el motivo si es otro.
                 if (d.actividadId == null && !d.motivoNoCatalogado.isNullOrBlank() && d.motivoNoCatalogado != "NO_PROGRAMADO") {
                     FilaDetalle("Motivo", L_MOT[d.motivoNoCatalogado] ?: d.motivoNoCatalogado)
                 }
 
-                if (d.disciplina in com.example.testusoandroidstudio_1_usochicamocha.domain.model.DISCIPLINAS_CON_INTERVENIDO) {
+                // Las disciplinas con «¿Qué se intervino?» (lo dice el backend), o una visita que ya trae algo marcado.
+                if (disciplinas.usaIntervenido(d.disciplina) || d.conjuntos.isNotEmpty() || d.elementos.isNotEmpty() ||
+                    !d.conjuntoOtro.isNullOrBlank() || !d.elementoOtro.isNullOrBlank() || d.criticoOtro != null) {
                     SeccionEncabezado("QUÉ SE INTERVINO")
-                    val conjuntos = d.conjuntos.map { it.nombre } + listOfNotNull(d.conjuntoOtro?.takeIf { it.isNotBlank() }?.let { "Otro: $it" })
-                    val elementos = d.elementos.map { it.nombre } + listOfNotNull(d.elementoOtro?.takeIf { it.isNotBlank() }?.let { "Otro: $it" })
-                    if (conjuntos.isEmpty() && elementos.isEmpty()) {
+                    // Una fila por conjunto con los elementos que se marcaron adentro (y el texto de los que lo piden).
+                    val etiqueta = ::etiquetaElemento
+                    val sueltos = d.elementos.filter { e -> e.conjuntoId == null || d.conjuntos.none { it.id == e.conjuntoId } }
+                        .map(etiqueta) + listOfNotNull(d.elementoOtro?.takeIf { it.isNotBlank() }?.let { "Otro: $it" })
+                    if (d.conjuntos.isEmpty() && d.conjuntoOtro.isNullOrBlank() && sueltos.isEmpty()) {
                         FilaDetalle("Conjuntos y elementos", "No aplica")
                     } else {
-                        if (conjuntos.isNotEmpty()) FilaDetalle("Conjuntos", conjuntos.joinToString(", "))
-                        if (elementos.isNotEmpty()) FilaDetalle("Elementos", elementos.joinToString(", "))
+                        d.conjuntos.forEach { c ->
+                            filasDeConjunto(c, d.elementos).forEach { FilaDetalle(it.etiqueta, it.valor, alerta = it.alerta) }
+                        }
+                        d.conjuntoOtro?.takeIf { it.isNotBlank() }?.let { FilaDetalle("Otro conjunto", it) }
+                        if (sueltos.isNotEmpty()) FilaDetalle("Sin conjunto", sueltos.joinToString(", "))
+                    }
+                    // «¿Otro componente crítico?» escrito por el operario (V61): no es de ningún elemento marcado.
+                    d.criticoOtro?.let { FilaDetalle("Otro componente crítico", it) }
+                }
+
+                // Hoja de vida: repuestos cambiados y horas del horómetro.
+                if (d.repuestos.isNotEmpty() || disciplinas.usaRepuestos(d.disciplina)) {
+                    SeccionEncabezado("REPUESTOS")
+                    if (d.repuestos.isEmpty()) {
+                        FilaDetalle("Repuestos", "No se cambiaron")
+                    } else {
+                        d.repuestos.forEach { r ->
+                            val cantidad = com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.cantidadTexto(r.cantidad, r.unidad)
+                            val proximo = listOfNotNull(
+                                r.proximoCambioFecha?.let { "próximo cambio ${com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.fechaDiaMesAnio(it)}" },
+                                r.proximoCambioHoras?.let { "próximo cambio a las ${com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.miles(it)} h" },
+                                "por revisar".takeIf { r.porRevisar }
+                            )
+                            FilaDetalle(
+                                r.equipoNombre ?: r.conjuntoNombre ?: "Sin equipo",
+                                (listOf("${r.elementoNombre}: ${r.repuestoNombre}", cantidad) + proximo).joinToString(" · ")
+                            )
+                        }
+                    }
+                }
+                if (d.lecturasHoras.isNotEmpty()) {
+                    SeccionEncabezado("HORAS DE FUNCIONAMIENTO")
+                    d.lecturasHoras.forEach { l ->
+                        FilaDetalle(
+                            l.equipoNombre,
+                            "${com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.captura.miles(l.horas)} h" +
+                                if (l.sospechosa) " · menos que la lectura anterior" else ""
+                        )
                     }
                 }
 
@@ -395,13 +431,67 @@ private fun SeccionEncabezado(texto: String) {
 }
 
 @Composable
-private fun FilaDetalle(etiqueta: String, valor: String, ultima: Boolean = false) {
+private fun FilaDetalle(etiqueta: String, valor: String, ultima: Boolean = false, alerta: Boolean = false) {
     Row(
         Modifier.fillMaxWidth()
             .then(if (!ultima) Modifier.border(0.dp, Color.Transparent) else Modifier)
             .padding(15.dp, 10.dp)
     ) {
         Text(etiqueta, color = SubestacionColors.TextMeta, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.width(104.dp))
-        Text(valor, color = SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(valor, color = if (alerta) SubestacionColors.Red else SubestacionColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+    }
+}
+
+/** Una fila de «Qué se intervino»; [alerta] = en rojo. */
+internal data class FilaIntervenido(val etiqueta: String, val valor: String, val alerta: Boolean = false)
+
+/**
+ * Las filas de un conjunto en «Qué se intervino»: una por equipo (Motor eléctrico 3) cuando tiene otro nombre que el
+ * conjunto. Lo que solo se calificó (V68) va en su propia fila, y lo que quedó en Malo, en otra en rojo.
+ */
+internal fun filasDeConjunto(conjunto: ItemRef, elementos: List<ItemRef>): List<FilaIntervenido> {
+    val adentro = elementos.filter { it.conjuntoId == conjunto.id }
+    if (adentro.isEmpty()) return listOf(FilaIntervenido(conjunto.nombre, "Sin elementos marcados"))
+    return adentro.groupBy { it.equipoNombre }.flatMap { (equipo, elems) ->
+        val (trabajados, calificados) = elems.partition { it.intervenido }
+        val (malos, losDemas) = calificados.partition { it.estado == ESTADO_MALO }
+        fun texto(l: List<ItemRef>) = l.joinToString(", ") { e ->
+            "${e.nombre}: ${textoEstado(e.estado) ?: "sin estado"}" +
+                if (e.conHallazgo) " (problema${e.hallazgoDetalle?.let { ": $it" }.orEmpty()})" else ""
+        }
+        listOfNotNull(
+            FilaIntervenido(
+                equipo?.takeIf { it != conjunto.nombre } ?: conjunto.nombre,
+                if (trabajados.isEmpty()) "No se marcó trabajo" else trabajados.joinToString(", ") { etiquetaElemento(it) }
+            ),
+            losDemas.takeIf { it.isNotEmpty() }?.let { FilaIntervenido("Solo revisados", texto(it)) },
+            malos.takeIf { it.isNotEmpty() }?.let { FilaIntervenido("Solo revisados, en Malo", texto(it), alerta = true) }
+        )
+    }
+}
+
+/**
+ * Un elemento marcado en una línea, como la web: «Rodamientos: ruido (problema: suena) · Malo · crítico —
+ * Antes de alinear: Horizontal 0.42 mm; Vertical 0.1 mm · Pata coja Sí».
+ */
+internal fun etiquetaElemento(e: ItemRef): String {
+    val partes = buildList {
+        add(if (e.detalle.isNullOrBlank()) e.nombre else "${e.nombre}: ${e.detalle}")
+        // Con hallazgo: aquí estaba el problema (y lo que le encontraron).
+        if (e.conHallazgo) add(" (problema${e.hallazgoDetalle?.let { ": $it" }.orEmpty()})")
+        // Electromecánico: estado (V61), componente crítico y lo medido.
+        textoEstado(e.estado)?.let { add(" · $it") }
+        if (e.critico) add(" · crítico")
+        textoMedidasDetalle(e.medidas)?.let { add(" — $it") }
+    }
+    return partes.joinToString("")
+}
+
+/** Las medidas por grupo, en el orden en que llegan: «Grupo: a; b · sin grupo». null si no hay. */
+internal fun textoMedidasDetalle(medidas: List<MedidaDetalle>): String? {
+    if (medidas.isEmpty()) return null
+    return medidas.groupBy { it.grupo }.entries.joinToString(" · ") { (grupo, delGrupo) ->
+        val textos = delGrupo.joinToString(if (grupo != null) "; " else " · ") { textoMedida(it.nombre, it.unidad, it.valor) }
+        if (grupo != null) "$grupo: $textos" else textos
     }
 }

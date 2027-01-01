@@ -11,6 +11,11 @@ interface VehiculoInspectionRepository {
     suspend fun syncInspection(inspection: VehiculoInspectionEntity): Result<Unit>
     fun getAllInspectionsFlow(): Flow<List<VehiculoInspectionEntity>>
 
+    /** Vuelve a la cola una inspección que el servidor rechazó. */
+    suspend fun reintentarInspeccion(uuid: String)
+    /** Borra una inspección pendiente (solo las no sincronizadas). */
+    suspend fun eliminarInspeccionPendiente(uuid: String)
+
     // Catálogo de vehículos
     fun getLocalVehiclesFlow(): Flow<List<VehiculoEntity>>
     suspend fun syncVehiclesCatalog(): Result<Unit>

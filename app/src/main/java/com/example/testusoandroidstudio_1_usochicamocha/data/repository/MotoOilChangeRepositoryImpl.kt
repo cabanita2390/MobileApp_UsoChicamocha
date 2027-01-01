@@ -1,5 +1,7 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.repository
 
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.motivoRechazoServidor
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.esRechazoPermanente
 import android.util.Log
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.MotoOilChangeDao
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.MotoOilChangeEntity
@@ -18,6 +20,8 @@ class MotoOilChangeRepositoryImpl @Inject constructor(
     companion object {
         private const val TAG = "MotoOilChangeRepo"
     }
+
+    override suspend fun reintentar(localId: Int) = dao.reintentar(localId)
 
     override suspend fun saveLocally(entity: MotoOilChangeEntity): Long {
         Log.d(TAG, "Saving moto oil change locally for plate: ${entity.placa}")
@@ -70,12 +74,19 @@ class MotoOilChangeRepositoryImpl @Inject constructor(
                         quantity = oilChange.quantity,
                         kmAtChange = oilChange.kmAtChange ?: 0,
                         intervalKm = oilChange.intervalKm ?: 10000,
-                        airFilterChanged = oilChange.airFilterChanged
+                        airFilterChanged = oilChange.airFilterChanged,
+                        uuidCliente = oilChange.uuidCliente.ifBlank { null }
                     )
 
                     // Enviar al backend
                     val response = apiService.registerMotoOilChange(oilChange.placa, request)
 
+                    if (!response.isSuccessful && esRechazoPermanente(response.code())) {
+                        // Datos que el servidor no acepta: queda rechazado con el motivo y deja de reenviarse solo.
+                        val motivo = motivoRechazoServidor(response.errorBody()?.string(), response.code())
+                        dao.marcarRechazado(oilChange.localId, motivo)
+                        throw Exception(motivo)
+                    }
                     if (!response.isSuccessful) {
                         val errorBody = response.errorBody()?.string() ?: "Unknown error"
                         Log.e(TAG, "Backend error (${response.code()}): $errorBody")

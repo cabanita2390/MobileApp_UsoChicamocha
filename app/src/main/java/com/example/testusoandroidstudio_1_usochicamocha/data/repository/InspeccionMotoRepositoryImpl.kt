@@ -1,5 +1,7 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.repository
 
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.motivoRechazoServidor
+import com.example.testusoandroidstudio_1_usochicamocha.data.remote.esRechazoPermanente
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.PresionLlantasJson
 import android.util.Log
 import com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.InspeccionMotoDao
@@ -21,6 +23,10 @@ class InspeccionMotoRepositoryImpl @Inject constructor(
     companion object {
         private const val TAG = "InspeccionMotoRepo"
     }
+
+    override suspend fun reintentar(uuid: String) = dao.reintentar(uuid)
+
+    override suspend fun eliminarPendiente(uuid: String) = dao.eliminarPendiente(uuid)
 
     override suspend fun saveLocally(inspeccion: InspeccionMotoPendiente) {
         dao.insertInspeccion(inspeccion.toEntity())
@@ -88,6 +94,13 @@ class InspeccionMotoRepositoryImpl @Inject constructor(
                 dao.releaseLock(inspeccion.uuid)
                 val errorCode = response.code()
                 val errorBody = response.errorBody()?.string()
+                if (esRechazoPermanente(errorCode)) {
+                    // Datos que el servidor no acepta: queda rechazada con el motivo y deja de reenviarse sola.
+                    val motivo = motivoRechazoServidor(errorBody, errorCode)
+                    dao.marcarRechazada(inspeccion.uuid, motivo)
+                    Log.e(TAG, "⛔ [syncOne] Inspección ${inspeccion.uuid} rechazada por el servidor ($errorCode): $motivo")
+                    return Result.failure(Exception(motivo))
+                }
                 Log.e(TAG, "❌ [syncOne] ERROR API: ${inspeccion.uuid} - Code: $errorCode")
                 Log.e(TAG, "   - Request idVehiculo: ${inspeccion.idVehiculo}")
                 Log.e(TAG, "   - Response body: $errorBody")

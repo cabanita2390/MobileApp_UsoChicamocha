@@ -237,4 +237,25 @@ class PendientesViewModelTest {
         val grupo = MesGrupo(anio = pasado.year, mes = pasado.monthValue, citas = emptyList())
         assertTrue(grupo.label.endsWith("MES CERRADO"))
     }
+
+    @Test
+    fun `las citas sin mes estan por hacer en su propia seccion al final y no son vencidas`() = runTest {
+        val haceUnMes = hoy.minusMonths(1)
+        val sinMes = cita(anio = hoy.year, mes = 1, actividadId = 3L).copy(mes = null)
+        every { obtenerCumplimientoAnioLocalUseCase(any()) } returns flowOf(
+            listOf(sinMes, cita(anio = haceUnMes.year, mes = haceUnMes.monthValue))
+        )
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        val grupos = vm.uiState.value.grupos
+        assertEquals(2, grupos.size)
+        assertEquals(null, grupos.last().mes)
+        assertEquals("CUANDO SE PUEDA · AÑO EN CURSO", grupos.last().label)
+        assertEquals(EstadoCita.CUANDO_SE_PUEDA, grupos.last().citas.single().estado)
+
+        vm.onFiltroChange(FiltroPendientes.VENCIDAS)
+        assertTrue(vm.uiState.value.grupos.flatMap { it.citas }.none { it.cita.mes == null })
+    }
 }

@@ -15,8 +15,9 @@ interface ImageDao {
     @Query("UPDATE pending_images SET isSynced = 1 WHERE localId = :localId")
     suspend fun markAsSynced(localId: Int)
 
-    @Query("UPDATE pending_images SET isSyncing = 1 WHERE localId = :localId")
-    suspend fun markAsSyncing(localId: Int)
+    /** Lock atómico: 1 si lo tomó, 0 si otra subida ya la tiene o ya subió (en ese caso se salta). */
+    @Query("UPDATE pending_images SET isSyncing = 1 WHERE localId = :localId AND isSyncing = 0 AND isSynced = 0")
+    suspend fun markAsSyncing(localId: Int): Int
 
     @Query("UPDATE pending_images SET isSyncing = 0 WHERE localId = :localId")
     suspend fun markAsNotSyncing(localId: Int)
@@ -77,5 +78,9 @@ interface ImageDao {
         LIMIT 10
     """)
     fun getPendingImagesForSync(): Flow<List<ImageForSync>>
+
+    /** Las fotos de un formulario descartado: nunca se van a subir (el formulario no llegó al servidor). */
+    @Query("DELETE FROM pending_images WHERE formUUID = :formUuid AND isSynced = 0")
+    suspend fun eliminarDelFormulario(formUuid: String)
 }
 

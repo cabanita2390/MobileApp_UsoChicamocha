@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.pendientes
 
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.periodoDeCita
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,12 +20,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.example.testusoandroidstudio_1_usochicamocha.domain.model.capturaMovil
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.testusoandroidstudio_1_usochicamocha.ui.shared.ConnectionStatusTopBar
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.CitaUi
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.EstadoCita
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.TituloSemana
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.porSemana
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_EN_COLA
+import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.MENSAJE_NO_ENVIADA
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.etiquetaDeEstado
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.mensajeCapturaEnDesarrollo
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.nombreDisciplina
@@ -37,7 +42,7 @@ import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.Sub
 import com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.theme.SubestacionTopBar
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PendientesScreen(
     networkStatus: Boolean,
@@ -48,6 +53,8 @@ fun PendientesScreen(
     onNavigateToCola: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    // Disciplinas del backend: deciden qué citas se registran (se redibuja si cambian).
+    val disciplinas by com.example.testusoandroidstudio_1_usochicamocha.domain.model.DisciplinasVigentes.flujo.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -78,9 +85,11 @@ fun PendientesScreen(
         containerColor = SubestacionColors.ScreenBackground
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().background(SubestacionColors.ScreenBackground)) {
-            Row(
+            // Si no caben en una fila bajan a la siguiente: apretadas, «Realizadas» se partía («Realizad / as»).
+            FlowRow(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(
                     FiltroPendientes.POR_HACER to Triple("Por hacer", SubestacionColors.Purple, SubestacionColors.PurpleSurface),
@@ -105,7 +114,8 @@ fun PendientesScreen(
                             label,
                             color = if (selected) fg else SubestacionColors.TextSecondary,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp
+                            fontSize = 12.5.sp,
+                            maxLines = 1, softWrap = false
                         )
                     }
                 }
@@ -142,54 +152,66 @@ fun PendientesScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
-                                Text(
-                                    grupo.label.uppercase(),
-                                    color = SubestacionColors.TextMeta,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.5.sp,
-                                    letterSpacing = 1.2.sp
-                                )
-                                Box(Modifier.weight(1f).height(1.dp).background(SubestacionColors.PurpleBorderLight))
+                                // El conteo se mide primero y nunca se parte («2 actividad / es» en 360 dp); el mes y la
+                                // línea se reparten lo que sobra.
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        grupo.label.uppercase(),
+                                        color = SubestacionColors.TextMeta,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 10.5.sp,
+                                        letterSpacing = 1.2.sp
+                                    )
+                                    Spacer(Modifier.width(9.dp))
+                                    Box(Modifier.weight(1f).height(1.dp).background(SubestacionColors.PurpleBorderLight))
+                                }
                                 Text(
                                     "${grupo.citas.size} actividad${if (grupo.citas.size == 1) "" else "es"}",
                                     color = SubestacionColors.TextQuaternary,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 10.5.sp
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1, softWrap = false
                                 )
                             }
                         }
-                        items(grupo.citas, key = { "cita_${it.cita.programacionId}" }) { citaUi ->
-                            PendienteRow(citaUi) {
-                                when (citaUi.estado) {
-                                    EstadoCita.PENDIENTE, EstadoCita.VENCIDA -> if (!citaUi.cita.capturaHabilitada) {
-                                        scope.launch { snackbarHostState.showSnackbar(mensajeCapturaEnDesarrollo(citaUi.cita.disciplina)) }
-                                    } else onNavigateToCaptura(
-                                        citaUi.cita.programacionId,
-                                        citaUi.cita.estacionId,
-                                        citaUi.cita.actividadId,
-                                        citaUi.cita.actividadNombre.startsWith("Inspecci", ignoreCase = true),
-                                        citaUi.estado == EstadoCita.VENCIDA,
-                                        citaUi.cita.mes
-                                    )
-                                    // Una ejecución no programada ya trae su propio ejecucionId (no
-                                    // tiene programacionId real: ver CitaProgramada/EjecucionNoProgramadaCacheEntity),
-                                    // así que puede navegar directo a Detalle sin el paso de
-                                    // "resolver por programación" que sí necesitan las citas del cronograma.
-                                    EstadoCita.EJECUTADA -> {
-                                        val ejecucionId = citaUi.cita.ejecucionId
-                                        if (citaUi.cita.enCola) {
-                                            scope.launch { snackbarHostState.showSnackbar(MENSAJE_EN_COLA) }
-                                        } else if (ejecucionId != null) {
-                                            onNavigateToDetalle(ejecucionId)
-                                        } else {
-                                            viewModel.resolverDetalle(
-                                                citaUi.cita.programacionId,
-                                                onResuelto = { id -> onNavigateToDetalle(id) },
-                                                onError = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
-                                            )
+                        porSemana(grupo.citas).forEach { semana ->
+                            semana.titulo?.let { titulo ->
+                                item(key = "semana_${grupo.anio}_${grupo.mes}_${semana.semana}") { TituloSemana(titulo) }
+                            }
+                            items(semana.citas, key = { "cita_${it.cita.programacionId}" }) { citaUi ->
+                                val capturaHabilitada = disciplinas.capturaMovil(citaUi.cita.disciplina)
+                                PendienteRow(citaUi, capturaHabilitada) {
+                                    when (citaUi.estado) {
+                                        EstadoCita.PENDIENTE, EstadoCita.VENCIDA, EstadoCita.CUANDO_SE_PUEDA -> if (!capturaHabilitada) {
+                                            scope.launch { snackbarHostState.showSnackbar(mensajeCapturaEnDesarrollo(citaUi.cita.disciplina)) }
+                                        } else onNavigateToCaptura(
+                                            citaUi.cita.programacionId,
+                                            citaUi.cita.estacionId,
+                                            citaUi.cita.actividadId,
+                                            citaUi.cita.actividadNombre.startsWith("Inspecci", ignoreCase = true),
+                                            citaUi.estado == EstadoCita.VENCIDA,
+                                            citaUi.cita.mes ?: -1
+                                        )
+                                        // Una ejecución no programada ya trae su propio ejecucionId (no
+                                        // tiene programacionId real: ver CitaProgramada/EjecucionNoProgramadaCacheEntity),
+                                        // así que puede navegar directo a Detalle sin el paso de
+                                        // "resolver por programación" que sí necesitan las citas del cronograma.
+                                        EstadoCita.EJECUTADA -> {
+                                            val ejecucionId = citaUi.cita.ejecucionId
+                                            if (citaUi.cita.enCola) {
+                                                scope.launch { snackbarHostState.showSnackbar(MENSAJE_EN_COLA) }
+                                            } else if (ejecucionId != null) {
+                                                onNavigateToDetalle(ejecucionId)
+                                            } else {
+                                                viewModel.resolverDetalle(
+                                                    citaUi.cita.programacionId,
+                                                    onResuelto = { id -> onNavigateToDetalle(id) },
+                                                    onError = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                                                )
+                                            }
                                         }
+                                        EstadoCita.PROGRAMADA -> Unit
                                     }
-                                    EstadoCita.PROGRAMADA -> Unit
                                 }
                             }
                         }
@@ -201,8 +223,9 @@ fun PendientesScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PendienteRow(citaUi: CitaUi, onClick: () -> Unit) {
+private fun PendienteRow(citaUi: CitaUi, capturaHabilitada: Boolean, onClick: () -> Unit) {
     val tono = tonoDeEstado(citaUi.estado)
     AccentListCard(
         accentColor = tono.accent,
@@ -211,25 +234,28 @@ private fun PendienteRow(citaUi: CitaUi, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Las píldoras bajan de línea si no caben y la estación va debajo: en una sola fila, en 360 dp, el nombre
+            // se partía letra por letra.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 EstadoPill(etiquetaDeEstado(citaUi.estado), tono.pillBg, tono.pillFg)
                 // Actividad civil hecha fuera de cronograma (sin cita asociada) — se
                 // distingue de una cita programada cumplida, que es el caso normal.
                 if (!citaUi.cita.esProgramada) {
-                    Spacer(Modifier.width(6.dp))
                     EstadoPill("No programada", SubestacionColors.ChipBg, SubestacionColors.TextQuaternary)
                 }
-                // Con dos disciplinas registrables, la píldora va en todas para distinguirlas.
-                Spacer(Modifier.width(6.dp))
-                com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.DisciplinaPill(citaUi.cita.disciplina)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    citaUi.cita.estacionNombre,
-                    color = SubestacionColors.TextSecondary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                )
+                // Con dos disciplinas registrables, la píldora va en todas para distinguirlas. Una no programada
+                // guardada antes de Room 61 no sabe su disciplina: va sin píldora (no «Civil» por defecto).
+                if (citaUi.cita.disciplina.isNotBlank()) {
+                    com.example.testusoandroidstudio_1_usochicamocha.ui.subestacion.DisciplinaPill(citaUi.cita.disciplina)
+                }
             }
+            Text(
+                citaUi.cita.estacionNombre,
+                color = SubestacionColors.TextSecondary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 6.dp)
+            )
             Spacer(Modifier.height(8.dp))
             Text(
                 citaUi.cita.actividadNombre,
@@ -245,10 +271,10 @@ private fun PendienteRow(citaUi: CitaUi, onClick: () -> Unit) {
             ) {
                 val meta = when (citaUi.estado) {
                     EstadoCita.EJECUTADA -> if (citaUi.cita.enCola) "Guardado · en cola de envío" else "Registro completo"
-                    else -> "${citaUi.cita.mes}/${citaUi.cita.anio}"
+                    else -> if (citaUi.cita.noEnviada) MENSAJE_NO_ENVIADA else periodoDeCita(citaUi.cita)
                 }
-                SubestacionType.CardMeta(meta)
-                val soloConsulta = !citaUi.cita.capturaHabilitada && citaUi.estado != EstadoCita.EJECUTADA
+                SubestacionType.CardMeta(meta, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                val soloConsulta = !capturaHabilitada && citaUi.estado != EstadoCita.EJECUTADA
                 val cta = when {
                     citaUi.estado == EstadoCita.EJECUTADA -> "Ver detalle ›"
                     soloConsulta -> "Solo consulta"
@@ -258,7 +284,8 @@ private fun PendienteRow(citaUi: CitaUi, onClick: () -> Unit) {
                     cta,
                     color = if (soloConsulta) SubestacionColors.TextQuaternary else SubestacionColors.Purple,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    maxLines = 1, softWrap = false
                 )
             }
         }

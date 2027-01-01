@@ -165,7 +165,7 @@ MachineSelector(
             item { Divider(modifier = Modifier.padding(vertical = 8.dp)) }
             item { StatusSelector("Estado de Llantas y/o Carriles (*)", uiState.estadoLlantasCarriles) { viewModel.onEstadoChange("LlantasCarriles", it) } }
             item { Divider(modifier = Modifier.padding(vertical = 8.dp)) }
-            if (uiState.presionLlantas.aplica) {
+            if (uiState.presionLlantas.seMuestra) {
                 item {
                     PresionLlantasSection(
                         state = uiState.presionLlantas,
@@ -373,7 +373,7 @@ fun MachineSelector(
 ) {
     var showDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    val displayText = selectedMachine?.let { "${it.name} - ${it.model} - ${it.internalIdentificationNumber}" } ?: "Seleccione una máquina"
+    val displayText = selectedMachine?.etiqueta ?: "Seleccione una máquina"
     val filteredMachines = remember(machines, searchQuery) {
         if (searchQuery.isBlank()) machines
         else machines.filter {
@@ -447,7 +447,7 @@ fun MachineSelector(
                             items(filteredMachines) { machine ->
                                 Column {
                                     Text(
-                                        text = "${machine.name} - ${machine.model} - ${machine.internalIdentificationNumber}",
+                                        text = machine.etiqueta,
                                         fontSize = 13.sp,
                                         modifier = Modifier
                                             .fillMaxWidth()

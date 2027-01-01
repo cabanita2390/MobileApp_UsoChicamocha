@@ -36,7 +36,10 @@ data class FormEntity(
     /** Usuario que hizo el registro (ver PropietarioColas); null = de la sesión actual. */
     val propietarioId: Long? = null,
     /** Presión por llanta (JSON de LecturaPresionLlanta, ver PresionLlantasJson); "" = sin lecturas. */
-    @ColumnInfo(defaultValue = "") val presionesLlantasJson: String = ""
+    @ColumnInfo(defaultValue = "") val presionesLlantasJson: String = "",
+    /** El servidor rechazó el registro (4xx permanente): no se reintenta solo; [errorServidor] dice por qué (Room 69). */
+    @ColumnInfo(defaultValue = "0") val rechazado: Boolean = false,
+    val errorServidor: String? = null
 )
 
 fun FormEntity.toDomain(): Form {
@@ -69,7 +72,9 @@ fun FormEntity.toDomain(): Form {
         isUnexpected = this.isUnexpected,
         isSynced = isSynced,
         isSyncing = isSyncing,
-        presionesLlantasJson = presionesLlantasJson
+        presionesLlantasJson = presionesLlantasJson,
+        rechazado = rechazado,
+        errorServidor = errorServidor
     )
 }
 

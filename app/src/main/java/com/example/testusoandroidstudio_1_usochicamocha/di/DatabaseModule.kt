@@ -60,8 +60,28 @@ object DatabaseModule {
                 AppDatabase.MIGRATION_52_53,
                 AppDatabase.MIGRATION_53_54,
                 AppDatabase.MIGRATION_54_55,
-                AppDatabase.MIGRATION_55_56
+                AppDatabase.MIGRATION_55_56,
+                AppDatabase.MIGRATION_56_57,
+                AppDatabase.MIGRATION_57_58,
+                AppDatabase.MIGRATION_58_59,
+                AppDatabase.MIGRATION_59_60,
+                AppDatabase.MIGRATION_60_61,
+                AppDatabase.MIGRATION_61_62,
+                AppDatabase.MIGRATION_62_63,
+                AppDatabase.MIGRATION_63_64,
+                AppDatabase.MIGRATION_64_65,
+                AppDatabase.MIGRATION_65_66,
+                AppDatabase.MIGRATION_66_67,
+                AppDatabase.MIGRATION_67_68,
+                AppDatabase.MIGRATION_68_69,
+                AppDatabase.MIGRATION_69_70,
+                AppDatabase.MIGRATION_70_71,
+                AppDatabase.MIGRATION_71_72,
+                AppDatabase.MIGRATION_72_73,
+                AppDatabase.MIGRATION_73_74
             )
+            // Base recién creada: con las disciplinas sembradas, para no mostrar "0 citas" sin red.
+            .addCallback(AppDatabase.SEMBRAR_AL_CREAR)
             .build()
     }
 
@@ -163,6 +183,26 @@ object DatabaseModule {
     @Singleton
     fun provideLlantaConfigCacheDao(db: AppDatabase): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.LlantaConfigCacheDao =
         db.llantaConfigCacheDao()
+
+    @Provides
+    @Singleton
+    fun provideConjuntoElementoCacheDao(db: AppDatabase): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ConjuntoElementoCacheDao =
+        db.conjuntoElementoCacheDao()
+
+    @Provides
+    @Singleton
+    fun provideEquipoCacheDao(db: AppDatabase): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.EquipoCacheDao =
+        db.equipoCacheDao()
+
+    @Provides
+    @Singleton
+    fun provideMotivoRetrasoCacheDao(db: AppDatabase): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.MotivoRetrasoCacheDao =
+        db.motivoRetrasoCacheDao()
+
+    @Provides
+    @Singleton
+    fun provideDisciplinaCacheDao(db: AppDatabase): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.DisciplinaCacheDao =
+        db.disciplinaCacheDao()
 
     @Provides
     @Singleton

@@ -14,5 +14,8 @@ data class OilChangeRequest(
     @SerializedName("currentHourMeter")
     val currentHourMeter: Double,
     @SerializedName("averageHoursChange")
-    val averageHoursChange: Int
+    val averageHoursChange: Int,
+    /** Reintentos sin duplicar (backend V64). */
+    @SerializedName("uuidCliente")
+    val uuidCliente: String? = null
 )

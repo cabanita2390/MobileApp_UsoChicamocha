@@ -1,5 +1,6 @@
 package com.example.testusoandroidstudio_1_usochicamocha.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.testusoandroidstudio_1_usochicamocha.domain.model.MachineOilChangeForm
@@ -19,7 +20,11 @@ data class MachineOilChangeEntity(
     val isSyncing: Boolean = false,
     val syncError: String? = null,
     /** Usuario que hizo el registro (ver PropietarioColas); null = de la sesión actual. */
-    val propietarioId: Long? = null
+    val propietarioId: Long? = null,
+    /** Lo envía el móvil: si un reintento llega dos veces, el servidor no registra otro cambio (backend V64). */
+    @ColumnInfo(defaultValue = "") val uuidCliente: String = java.util.UUID.randomUUID().toString(),
+    /** El servidor lo rechazó (4xx permanente): no se reintenta solo; [syncError] dice por qué (Room 69). */
+    @ColumnInfo(defaultValue = "0") val rechazado: Boolean = false
 )
 
 fun MachineOilChangeEntity.toDomain(): MachineOilChangeForm {
@@ -35,6 +40,8 @@ fun MachineOilChangeEntity.toDomain(): MachineOilChangeForm {
         type = this.type,
         isSynced = this.isSynced,
         isSyncing = this.isSyncing,
-        syncError = this.syncError
+        syncError = this.syncError,
+        uuidCliente = this.uuidCliente,
+        rechazado = this.rechazado
     )
 }

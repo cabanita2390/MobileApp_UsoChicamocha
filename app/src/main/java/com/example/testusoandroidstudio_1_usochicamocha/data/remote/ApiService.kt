@@ -152,6 +152,14 @@ interface ApiService {
 
     // --- Subestaciones (mantenimiento civil) ---
 
+    /** Disciplinas y lo que hace cada una (captura, conjuntos, elementos…): la app no las tiene en su código. */
+    @GET("v1/substation/disciplinas")
+    suspend fun getDisciplinasSubestacion(): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.DisciplinaDto>>
+
+    /** Motivos de retraso de una cita vencida (por defecto solo los activos, por orden). */
+    @GET("v1/substation/motivos-retraso")
+    suspend fun getMotivosRetrasoSubestacion(): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.MotivoRetrasoDto>>
+
     @GET("v1/substation/estaciones")
     suspend fun getEstacionesSubestacion(): Response<List<EstacionDto>>
 
@@ -159,9 +167,20 @@ interface ApiService {
     @GET("v1/substation/actividades")
     suspend fun getActividadesSubestacion(@Query("disciplina") disciplina: String? = null): Response<List<ActividadDto>>
 
-    /** Conjuntos activos de «¿Qué se intervino?» (Eléctrico), de todas las disciplinas. */
+    /**
+     * Conjuntos activos de «¿Qué se intervino?» (Eléctrico), de todas las disciplinas. Con `conTipos` (backend V74)
+     * también las filas que vienen de los componentes de los tipos de equipo, cada una con su tipoEquipoId; con
+     * `conPiezas` (backend V78), las piezas de un solo equipo, cada una con su equipoId.
+     */
     @GET("v1/substation/conjuntos")
-    suspend fun getConjuntosSubestacion(): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.ItemCatalogoDto>>
+    suspend fun getConjuntosSubestacion(
+        @Query("conTipos") conTipos: Boolean = true,
+        @Query("conPiezas") conPiezas: Boolean = true
+    ): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.ItemCatalogoDto>>
+
+    /** Equipos activos de una disciplina (Motor 3…), con su última lectura de horas (backend V55). */
+    @GET("v1/substation/equipos")
+    suspend fun getEquiposSubestacion(@Query("disciplina") disciplina: String): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.EquipoDto>>
 
     /** Elementos activos de «¿Qué se intervino?» (Eléctrico), de todas las disciplinas. */
     @GET("v1/substation/elementos")
@@ -172,6 +191,13 @@ interface ApiService {
         @Query("disciplina") disciplina: String,
         @Query("limite") limite: Int = 5
     ): Response<List<com.example.testusoandroidstudio_1_usochicamocha.data.remote.dto.ObservacionesFrecuentesDto>>
+
+    /** «¿Otro componente crítico?» más escritos de una disciplina (backend V61). */
+    @GET("v1/substation/criticos/frecuentes")
+    suspend fun getCriticosFrecuentes(
+        @Query("disciplina") disciplina: String,
+        @Query("limite") limite: Int = 10
+    ): Response<List<String>>
 
     @GET("v1/substation/programacion")
     suspend fun getProgramacionSubestacion(
@@ -214,7 +240,9 @@ interface ApiService {
         @Query("anio") anio: Int,
         @Query("mes") mes: Int? = null,
         /** null = todas las disciplinas. */
-        @Query("disciplina") disciplina: String? = null
+        @Query("disciplina") disciplina: String? = null,
+        /** Backend V62: con mes null y true, las citas sin mes. */
+        @Query("incluirSinMes") incluirSinMes: Boolean? = null
     ): Response<List<CumplimientoDto>>
 
     /**

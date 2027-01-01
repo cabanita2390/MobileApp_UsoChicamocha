@@ -76,9 +76,13 @@ import com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.Ejecuc
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.SesionActualEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.OrdenAsignadaCacheEntity::class,
         com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.LlantaConfigCacheEntity::class,
-        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ItemIntervenidoCacheEntity::class
+        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ItemIntervenidoCacheEntity::class,
+        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.DisciplinaCacheEntity::class,
+        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.ConjuntoElementoCacheEntity::class,
+        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.EquipoCacheEntity::class,
+        com.example.testusoandroidstudio_1_usochicamocha.data.local.entity.MotivoRetrasoCacheEntity::class
     ],
-    version = 56,
+    version = 74,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -929,6 +933,325 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Disciplinas y sus características (lo que el backend sirve en GET /substation/disciplinas).
+         * Se siembra con lo que traía el backend al publicar esta versión para que un teléfono que se
+         * actualiza sin señal siga pudiendo registrar; la primera sincronización del catálogo lo
+         * reemplaza con lo del backend.
+         */
+        val MIGRATION_56_57 = object : Migration(56, 57) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mant_disciplina_cache` (`codigo` TEXT NOT NULL, `nombre` TEXT NOT NULL, " +
+                        "`sigla` TEXT NOT NULL, `orden` INTEGER NOT NULL, `capturaMovil` INTEGER NOT NULL, " +
+                        "`conjuntos` TEXT NOT NULL, `usaElementos` INTEGER NOT NULL, `usaEquipos` INTEGER NOT NULL, " +
+                        "`usaControles` INTEGER NOT NULL, PRIMARY KEY(`codigo`))"
+                )
+                database.execSQL(
+                    "INSERT OR IGNORE INTO `mant_disciplina_cache` VALUES " +
+                        "('CIVIL', 'Civil', 'C', 1, 1, 'NO', 0, 0, 0), " +
+                        "('ELECTRICO', 'Eléctrico', 'E', 2, 1, 'OPCIONAL', 1, 0, 0), " +
+                        "('ELECTROMECANICO', 'Electromecánico', 'M', 3, 0, 'OBLIGATORIO', 1, 0, 0)"
+                )
+            }
+        }
+
+        /**
+         * Cada conjunto con sus elementos (backend V54): caché de lo que tiene adentro cada conjunto, y en
+         * la cola cada elemento marcado con su conjunto (JSON). Las visitas encoladas antes siguen
+         * enviando `elementoIds` (sin conjunto).
+         */
+        /**
+         * Las disciplinas como las sirve hoy el backend (V54), para una base recién creada (instalación
+         * nueva o borrada). Sin ellas la app no sabe qué disciplinas registrar y el inicio mostraba
+         * "0 citas" hasta que una sincronización las trajera (sin red o con un backend anterior a V53,
+         * nunca). La primera sincronización del catálogo las reemplaza con lo del backend.
+         */
+        private const val SEMILLA_DISCIPLINAS =
+            "INSERT OR IGNORE INTO `mant_disciplina_cache` (`codigo`, `nombre`, `sigla`, `orden`, `capturaMovil`, " +
+                "`conjuntos`, `usaElementos`, `usaEquipos`, `usaControles`) VALUES " +
+                "('CIVIL', 'Civil', 'C', 1, 1, 'NO', 0, 0, 0), " +
+                "('ELECTRICO', 'Eléctrico', 'E', 2, 1, 'OBLIGATORIO', 1, 0, 0), " +
+                "('ELECTROMECANICO', 'Electromecánico', 'M', 3, 0, 'OBLIGATORIO', 1, 0, 0)"
+
+        /** Siembra las disciplinas al crear la base (ver [SEMILLA_DISCIPLINAS]). */
+        val SEMBRAR_AL_CREAR = object : RoomDatabase.Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                db.execSQL(SEMILLA_DISCIPLINAS)
+            }
+        }
+
+        val MIGRATION_57_58 = object : Migration(57, 58) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mant_conjunto_elemento_cache` (`conjuntoId` INTEGER NOT NULL, " +
+                        "`elementoId` INTEGER NOT NULL, `nombre` TEXT NOT NULL, `pideDetalle` INTEGER NOT NULL, " +
+                        "`orden` INTEGER NOT NULL, PRIMARY KEY(`conjuntoId`, `elementoId`))"
+                )
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `elementosMarcadosJson` TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `elementosOtrosJson` TEXT NOT NULL DEFAULT ''")
+                // Un teléfono que nunca recibió disciplinas (instalado sin red o contra un backend sin V53)
+                // queda con la lista vacía; INSERT OR IGNORE no toca las que ya trajo del backend.
+                database.execSQL(SEMILLA_DISCIPLINAS)
+            }
+        }
+
+        /**
+         * Hoja de vida (backend V55): caché de equipos por estación, repuestos de cada elemento, si un
+         * conjunto tiene varios equipos o lleva horas, el paso «Repuestos» de la disciplina, y los
+         * repuestos y horas de las visitas en cola. Lo encolado antes queda sin repuestos ni horas.
+         */
+        val MIGRATION_58_59 = object : Migration(58, 59) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mant_equipo_cache` (`id` INTEGER NOT NULL, `estacionId` INTEGER NOT NULL, " +
+                        "`conjuntoId` INTEGER NOT NULL, `nombre` TEXT NOT NULL, `llevaHoras` INTEGER NOT NULL, " +
+                        "`orden` INTEGER NOT NULL, `ultimaLecturaHoras` INTEGER, `ultimaLecturaFecha` TEXT, PRIMARY KEY(`id`))"
+                )
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `repuestosJson` TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `variosEquipos` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `llevaHoras` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `mant_disciplina_cache` ADD COLUMN `usaRepuestos` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `repuestosJson` TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `lecturasHorasJson` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * Disciplina de las actividades no programadas de «Realizadas» (antes salían todas como Civil). Las filas
+         * viejas quedan con "" (sin etiqueta) hasta que Pendientes vuelve a bajar el año.
+         */
+        val MIGRATION_60_61 = object : Migration(60, 61) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_ejecucion_no_programada_cache` ADD COLUMN `disciplina` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * Electromecánico (backend V59): los conjuntos de cada equipo (D10, el mismo motor en Eléctrico y en
+         * Electromecánico) y su subsistema (D12); las medidas de cada elemento (D13); y si la disciplina pregunta
+         * por componentes críticos (pregunta 21). Todo se llena con la próxima descarga del catálogo. Lo encolado
+         * no cambia de columnas: el crítico y las medidas viajan dentro de `elementosMarcadosJson`.
+         */
+        val MIGRATION_61_62 = object : Migration(61, 62) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `conjuntoIds` TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `subsistemaId` INTEGER")
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `subsistemaNombre` TEXT")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `medidasJson` TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE `mant_disciplina_cache` ADD COLUMN `usaCriticos` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * Rechazo permanente del servidor (un 4xx que no es de sesión ni de espera): la visita guarda el motivo
+         * (`errorServidor`), queda `rechazado` y deja de reintentarse sola; desde la Cola el técnico la reintenta
+         * o la descarta (`descartado`, borrado lógico). Lo que ya está en cola sigue igual (0 y 0).
+         */
+        val MIGRATION_62_63 = object : Migration(62, 63) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `errorServidor` TEXT")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `rechazado` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `descartado` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** «Dónde está el problema» de la orden asignada: se llena con la próxima descarga de órdenes. */
+        val MIGRATION_63_64 = object : Migration(63, 64) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_orden_asignada_cache` ADD COLUMN `dondeProblemaJson` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * «¿Por qué no se hizo a tiempo?» de una cita vencida: el catálogo de motivos (se llena con la próxima
+         * descarga) y el motivo elegido en la visita encolada. Lo que ya está en cola queda sin motivo (null).
+         */
+        val MIGRATION_64_65 = object : Migration(64, 65) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mant_motivo_retraso_cache` (`id` INTEGER NOT NULL, `nombre` TEXT NOT NULL, " +
+                        "`orden` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `motivoRetrasoId` INTEGER")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `motivoRetrasoDetalle` TEXT")
+            }
+        }
+
+        /**
+         * Electromecánico (backend V61): estado por elemento (la disciplina dice si lo pide), conjuntos por par
+         * motor-bomba, elementos con su propio paso o con lista de repuestos, el papel de cada equipo en el par
+         * y el crítico escrito de la visita encolada. El estado y el grupo de las medidas viajan en los JSON que ya
+         * existían. Todo se llena con la próxima descarga; lo que ya está en cola queda sin crítico escrito.
+         */
+        val MIGRATION_65_66 = object : Migration(65, 66) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_disciplina_cache` ADD COLUMN `usaEstado` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `esPar` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `destino` TEXT")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `pasoPropio` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `listaRepuestosId` INTEGER")
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `rolPar` TEXT")
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `criticoOtro` TEXT")
+            }
+        }
+
+        /**
+         * Citas sin mes (backend V62): `mes` pasa a admitir null y se guarda el plazo. SQLite no cambia el NOT NULL
+         * de una columna: se recrea la tabla con lo que tenía (es una caché, pero así no queda vacía sin señal).
+         */
+        val MIGRATION_66_67 = object : Migration(66, 67) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mant_cumplimiento_cache_new` (`programacionId` INTEGER NOT NULL, " +
+                        "`anio` INTEGER NOT NULL, `mes` INTEGER, `estacionId` INTEGER NOT NULL, `estacionNombre` TEXT NOT NULL, " +
+                        "`estacionTipo` TEXT NOT NULL, `actividadId` INTEGER NOT NULL, `actividadNombre` TEXT NOT NULL, " +
+                        "`disciplina` TEXT NOT NULL, `ejecutado` INTEGER NOT NULL, `cumple` INTEGER NOT NULL, `plazo` TEXT, " +
+                        "PRIMARY KEY(`programacionId`))"
+                )
+                database.execSQL(
+                    "INSERT INTO `mant_cumplimiento_cache_new` (programacionId, anio, mes, estacionId, estacionNombre, estacionTipo, " +
+                        "actividadId, actividadNombre, disciplina, ejecutado, cumple) SELECT programacionId, anio, mes, estacionId, " +
+                        "estacionNombre, estacionTipo, actividadId, actividadNombre, disciplina, ejecutado, cumple FROM `mant_cumplimiento_cache`"
+                )
+                database.execSQL("DROP TABLE `mant_cumplimiento_cache`")
+                database.execSQL("ALTER TABLE `mant_cumplimiento_cache_new` RENAME TO `mant_cumplimiento_cache`")
+            }
+        }
+
+        /** Nombre de la lista de repuestos de un elemento (backend V61): se llena con la próxima descarga del catálogo. */
+        val MIGRATION_67_68 = object : Migration(67, 68) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `listaRepuestosNombre` TEXT")
+            }
+        }
+
+        /**
+         * Colas de flota (auditoría E2E 2026-12-16). Un registro que el servidor rechaza (4xx permanente) queda
+         * `rechazado` con el motivo y deja de reintentarse solo, como las visitas de subestación (63): antes se
+         * reenviaba para siempre sin avisar. Desde la lista de pendientes se reintenta o se elimina.
+         * Los cambios de aceite llevan además un `uuidCliente` para que un reintento no duplique (backend V64);
+         * los que ya estaban en cola reciben uno nuevo aquí.
+         */
+        val MIGRATION_68_69 = object : Migration(68, 69) {
+            private val NUEVO_UUID = "lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || " +
+                "substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || " +
+                "substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))"
+
+            override fun migrate(database: SupportSQLiteDatabase) {
+                for (tabla in listOf("pending_forms", "vehiculo_inspections", "pending_inspecciones_moto",
+                        "vehiculo_oil_changes", "moto_oil_changes")) {
+                    database.execSQL("ALTER TABLE `$tabla` ADD COLUMN `rechazado` INTEGER NOT NULL DEFAULT 0")
+                    database.execSQL("ALTER TABLE `$tabla` ADD COLUMN `errorServidor` TEXT")
+                }
+                // maintenance_forms ya tenía syncError para el motivo.
+                database.execSQL("ALTER TABLE `maintenance_forms` ADD COLUMN `rechazado` INTEGER NOT NULL DEFAULT 0")
+                for (tabla in listOf("maintenance_forms", "vehiculo_oil_changes", "moto_oil_changes")) {
+                    database.execSQL("ALTER TABLE `$tabla` ADD COLUMN `uuidCliente` TEXT NOT NULL DEFAULT ''")
+                    database.execSQL("UPDATE `$tabla` SET `uuidCliente` = $NUEVO_UUID")
+                }
+            }
+        }
+
+        /**
+         * Aviso de cita no enlazada (auditoría S-04): la visita se envió con cita, el servidor la guardó
+         * pero sin cumplir la cita (ya registrada por otra persona). La Cola la muestra hasta «Entendido».
+         */
+        val MIGRATION_69_70 = object : Migration(69, 70) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `pending_mant_ejecucion` ADD COLUMN `avisoCita` TEXT")
+            }
+        }
+
+        /**
+         * Pieza única de un par (QA 2026-12-21, 4.ª ronda): lo compartido del motor y la bomba que es una sola pieza
+         * («Acoplamiento») no pregunta «¿En cuál?» en los repuestos. Se llena con la próxima descarga del catálogo.
+         */
+        val MIGRATION_70_71 = object : Migration(70, 71) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `piezaUnica` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * El tipo de equipo como plantilla (backend V74): el mismo elemento puede venir varias veces en un conjunto, una
+         * propia y una por cada tipo de equipo. La llave de `mant_conjunto_elemento_cache` pasa a ser (conjunto,
+         * elemento, tipo); SQLite no cambia una llave, así que se recrea la tabla y lo que había queda como propio
+         * (tipoEquipoId = 0) hasta la próxima descarga. El conjunto guarda su tipo por defecto y el equipo su tipo y los
+         * componentes que no tiene.
+         */
+        val MIGRATION_71_72 = object : Migration(71, 72) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mant_conjunto_elemento_cache_new` (`conjuntoId` INTEGER NOT NULL, " +
+                        "`elementoId` INTEGER NOT NULL, `nombre` TEXT NOT NULL, `pideDetalle` INTEGER NOT NULL, " +
+                        "`orden` INTEGER NOT NULL, `repuestosJson` TEXT NOT NULL DEFAULT '', `vidaCompletoMeses` INTEGER, " +
+                        "`vidaCompletoHoras` INTEGER, `medidasJson` TEXT NOT NULL DEFAULT '', `destino` TEXT, " +
+                        "`pasoPropio` INTEGER NOT NULL DEFAULT 0, `listaRepuestosId` INTEGER, `listaRepuestosNombre` TEXT, " +
+                        "`piezaUnica` INTEGER NOT NULL DEFAULT 0, `tipoEquipoId` INTEGER NOT NULL DEFAULT 0, " +
+                        "`tipoComponenteId` INTEGER, PRIMARY KEY(`conjuntoId`, `elementoId`, `tipoEquipoId`))"
+                )
+                database.execSQL(
+                    "INSERT INTO `mant_conjunto_elemento_cache_new` (conjuntoId, elementoId, nombre, pideDetalle, orden, " +
+                        "repuestosJson, vidaCompletoMeses, vidaCompletoHoras, medidasJson, destino, pasoPropio, " +
+                        "listaRepuestosId, listaRepuestosNombre, piezaUnica, tipoEquipoId, tipoComponenteId) " +
+                        "SELECT conjuntoId, elementoId, nombre, pideDetalle, orden, repuestosJson, vidaCompletoMeses, " +
+                        "vidaCompletoHoras, medidasJson, destino, pasoPropio, listaRepuestosId, listaRepuestosNombre, " +
+                        "piezaUnica, 0, NULL FROM `mant_conjunto_elemento_cache`"
+                )
+                database.execSQL("DROP TABLE `mant_conjunto_elemento_cache`")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache_new` RENAME TO `mant_conjunto_elemento_cache`")
+                database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `tipoEquipoId` INTEGER")
+                database.execSQL("ALTER TABLE `mant_intervenido_cache` ADD COLUMN `tipoEquipoBombaId` INTEGER")
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `tipoEquipoId` INTEGER")
+                database.execSQL("ALTER TABLE `mant_equipo_cache` ADD COLUMN `componentesQuitados` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** Semana del mes de la cita (backend V76): se llena con la próxima descarga del cronograma. */
+        val MIGRATION_72_73 = object : Migration(72, 73) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_cumplimiento_cache` ADD COLUMN `semana` INTEGER")
+            }
+        }
+
+        /**
+         * Pieza solo de un equipo (backend V78): el mismo elemento puede venir también una vez por cada equipo que lo tiene
+         * como suyo, así que `equipoId` entra en la llave de `mant_conjunto_elemento_cache`. SQLite no cambia una llave: se
+         * recrea la tabla y lo que había se conserva tal cual (equipoId = 0) hasta la próxima descarga.
+         */
+        val MIGRATION_73_74 = object : Migration(73, 74) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `mant_conjunto_elemento_cache_new` (`conjuntoId` INTEGER NOT NULL, " +
+                        "`elementoId` INTEGER NOT NULL, `nombre` TEXT NOT NULL, `pideDetalle` INTEGER NOT NULL, " +
+                        "`orden` INTEGER NOT NULL, `repuestosJson` TEXT NOT NULL DEFAULT '', `vidaCompletoMeses` INTEGER, " +
+                        "`vidaCompletoHoras` INTEGER, `medidasJson` TEXT NOT NULL DEFAULT '', `destino` TEXT, " +
+                        "`pasoPropio` INTEGER NOT NULL DEFAULT 0, `listaRepuestosId` INTEGER, `listaRepuestosNombre` TEXT, " +
+                        "`piezaUnica` INTEGER NOT NULL DEFAULT 0, `tipoEquipoId` INTEGER NOT NULL DEFAULT 0, " +
+                        "`tipoComponenteId` INTEGER, `equipoId` INTEGER NOT NULL DEFAULT 0, " +
+                        "PRIMARY KEY(`conjuntoId`, `elementoId`, `tipoEquipoId`, `equipoId`))"
+                )
+                val columnas = "conjuntoId, elementoId, nombre, pideDetalle, orden, repuestosJson, vidaCompletoMeses, " +
+                    "vidaCompletoHoras, medidasJson, destino, pasoPropio, listaRepuestosId, listaRepuestosNombre, " +
+                    "piezaUnica, tipoEquipoId, tipoComponenteId"
+                database.execSQL(
+                    "INSERT INTO `mant_conjunto_elemento_cache_new` ($columnas, equipoId) " +
+                        "SELECT $columnas, 0 FROM `mant_conjunto_elemento_cache`"
+                )
+                database.execSQL("DROP TABLE `mant_conjunto_elemento_cache`")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache_new` RENAME TO `mant_conjunto_elemento_cache`")
+            }
+        }
+
+        /** Vida útil de «Se cambió completo» (backend V58): se llena con la próxima descarga del catálogo. */
+        val MIGRATION_59_60 = object : Migration(59, 60) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `vidaCompletoMeses` INTEGER")
+                database.execSQL("ALTER TABLE `mant_conjunto_elemento_cache` ADD COLUMN `vidaCompletoHoras` INTEGER")
+            }
+        }
+
         /** Foto pendiente cuyo archivo ya no existe: deja de reintentarse y la Cola lo avisa. */
         val MIGRATION_48_49 = object : Migration(48, 49) {
             override fun migrate(database: SupportSQLiteDatabase) {
@@ -963,4 +1286,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun ordenAsignadaCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.OrdenAsignadaCacheDao
     abstract fun llantaConfigCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.LlantaConfigCacheDao
     abstract fun itemIntervenidoCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ItemIntervenidoCacheDao
+    abstract fun disciplinaCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.DisciplinaCacheDao
+    abstract fun conjuntoElementoCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.ConjuntoElementoCacheDao
+    abstract fun equipoCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.EquipoCacheDao
+    abstract fun motivoRetrasoCacheDao(): com.example.testusoandroidstudio_1_usochicamocha.data.local.dao.MotivoRetrasoCacheDao
 }

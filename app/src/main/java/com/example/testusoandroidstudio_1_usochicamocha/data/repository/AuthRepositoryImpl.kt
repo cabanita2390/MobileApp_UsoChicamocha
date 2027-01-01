@@ -45,6 +45,7 @@ class AuthRepositoryImpl @Inject constructor(
                 propietarioColas.alIniciarSesion(userId.toLong())
                 loginResponse.archivosToken?.let { tokenManager.saveArchivosToken(it) }
                 tokenManager.saveUsername(username)
+                tokenManager.saveFullName(loginResponse.fullName)
                 tokenManager.saveRole(loginResponse.role ?: "OPERARIO")
 
                 // Save inspector info: "FullName (ROLE)" or username as fallback
@@ -56,9 +57,16 @@ class AuthRepositoryImpl @Inject constructor(
                 tokenManager.saveInspectorInfo(displayInfo)
 
                 Result.success(UserSession(accessToken = accessToken, refreshToken = refreshToken))
+            } else if (response.code() >= 500) {
+                Result.failure(Exception("El servidor no está disponible en este momento. Intenta de nuevo en unos minutos."))
             } else {
                 Result.failure(Exception("Usuario o contraseña incorrectos"))
             }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            // Sin señal, servidor inalcanzable o timeout: la pantalla decide el mensaje según el tipo.
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(Exception("No se pudo conectar al servidor."))
         }

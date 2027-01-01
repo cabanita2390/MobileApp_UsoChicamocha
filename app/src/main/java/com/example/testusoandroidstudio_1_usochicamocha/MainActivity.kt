@@ -278,6 +278,9 @@ class MainActivity : ComponentActivity() {
                             onNavigateToPendientes = {
                                 navController.navigate("subestaciones_pendientes")
                             },
+                            onNavigateToVencidas = {
+                                navController.navigate("subestaciones_pendientes?filtroInicial=Vencidas")
+                            },
                             onNavigateToRealizadas = {
                                 navController.navigate("subestaciones_pendientes?filtroInicial=Realizadas")
                             },
